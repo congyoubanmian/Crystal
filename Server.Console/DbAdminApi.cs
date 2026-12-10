@@ -31,26 +31,27 @@ namespace Server.ConsoleHost
         private static readonly TableDef[] Tables =
         {
             new("items", "物品", typeof(ItemInfo), () => Envir.Edit.ItemInfoList,
-                () => { Envir.Edit.CreateItemInfo(); return Envir.Edit.ItemInfoList[^1]; },
+                () => { var e = Envir.Edit; e.ItemIndex = MaxIndex(e.ItemIndex, e.ItemInfoList.Select(x => x.Index)); e.CreateItemInfo(); return e.ItemInfoList[^1]; },
                 new[] { "Index", "Name", "Type", "Grade", "RequiredAmount", "Price" }),
             new("monsters", "怪物", typeof(MonsterInfo), () => Envir.Edit.MonsterInfoList,
-                () => { Envir.Edit.CreateMonsterInfo(); return Envir.Edit.MonsterInfoList[^1]; },
+                () => { var e = Envir.Edit; e.MonsterIndex = MaxIndex(e.MonsterIndex, e.MonsterInfoList.Select(x => x.Index)); e.CreateMonsterInfo(); return e.MonsterInfoList[^1]; },
                 new[] { "Index", "Name", "Level", "AI", "Experience" }),
             new("npcs", "NPC", typeof(NPCInfo), () => Envir.Edit.NPCInfoList,
-                () => { Envir.Edit.CreateNPCInfo(); return Envir.Edit.NPCInfoList[^1]; },
+                () => { var e = Envir.Edit; e.NPCIndex = MaxIndex(e.NPCIndex, e.NPCInfoList.Select(x => x.Index)); e.CreateNPCInfo(); return e.NPCInfoList[^1]; },
                 new[] { "Index", "Name", "FileName", "MapIndex", "Location" }),
             new("magics", "魔法", typeof(MagicInfo), () => Envir.Edit.MagicInfoList,
                 null,
                 new[] { "Spell", "Name", "Level1", "BaseCost" }),
             new("maps", "地图", typeof(MapInfo), () => Envir.Edit.MapInfoList,
-                () => { Envir.Edit.CreateMapInfo(); return Envir.Edit.MapInfoList[^1]; },
+                () => { var e = Envir.Edit; e.MapIndex = MaxIndex(e.MapIndex, e.MapInfoList.Select(x => x.Index)); e.CreateMapInfo(); return e.MapInfoList[^1]; },
                 new[] { "Index", "FileName", "Title", "MiniMap", "Light" }),
             new("quests", "任务", typeof(QuestInfo), () => Envir.Edit.QuestInfoList,
-                () => { Envir.Edit.CreateQuestInfo(); return Envir.Edit.QuestInfoList[^1]; },
+                () => { var e = Envir.Edit; e.QuestIndex = MaxIndex(e.QuestIndex, e.QuestInfoList.Select(x => x.Index)); e.CreateQuestInfo(); return e.QuestInfoList[^1]; },
                 new[] { "Index", "Name", "Group", "Type", "FileName", "RequiredMinLevel" }),
             new("conquests", "攻城", typeof(ConquestInfo), () => Envir.Edit.ConquestInfoList,
                 () =>
                 {
+                    Envir.Edit.ConquestIndex = MaxIndex(Envir.Edit.ConquestIndex, Envir.Edit.ConquestInfoList.Select(x => x.Index));
                     var c = new ConquestInfo { Index = ++Envir.Edit.ConquestIndex, Location = new Point(0, 0), Size = 10, Name = "新攻城", MapIndex = 1, PalaceIndex = 2 };
                     Envir.Edit.ConquestInfoList.Add(c);
                     return c;
@@ -133,6 +134,7 @@ namespace Server.ConsoleHost
                         {
                             key = t.Key, label = t.Label, count = t.List().Count, canCreate = t.Create != null || t.Key == "gameshop",
                             createNeedsItem = t.Key == "gameshop",
+                            canDelete = t.Key != "magics",
                             columns = t.Columns,
                         }),
                     });
@@ -306,6 +308,7 @@ namespace Server.ConsoleHost
                     {
                         var info = Envir.Edit.ItemInfoList.FirstOrDefault(i => i.Index == item);
                         if (info == null) return Results.BadRequest(new { error = $"物品编号 {item} 不存在" });
+                        Envir.Edit.GameshopIndex = MaxIndex(Envir.Edit.GameshopIndex, Envir.Edit.GameShopList.Select(x => x.GIndex));
                         Envir.Edit.AddToGameShop(info);
                         _dirty = true;
                         return Results.Ok(new { key = Envir.Edit.GameShopList[^1].GIndex });
@@ -319,6 +322,43 @@ namespace Server.ConsoleHost
                     var record = table.Create();
                     _dirty = true;
                     return Results.Ok(new { key = Key(record, table.List().Count - 1) });
+                }
+            });
+
+            app.MapGet("/api/db/{type}/{key:int}/references", (string type, int key) =>
+            {
+                var table = Find(type);
+                if (table == null || table.Key == "magics") return Results.NotFound();
+                lock (DbLock)
+                {
+                    var record = FindRecord(table, key);
+                    return record == null ? Results.NotFound() : Results.Ok(DeleteCheck.Check(table.Key, record));
+                }
+            });
+
+            // Delete from the edit copy. Refused while other records still point at it; player data and
+            // text-file mentions need force=true (the client shows them and asks first).
+            app.MapDelete("/api/db/{type}/{key:int}", (string type, int key, bool? force) =>
+            {
+                var table = Find(type);
+                if (table == null) return Results.NotFound();
+                if (table.Key == "magics") return Results.BadRequest(new { error = "魔法不能删除" });
+
+                lock (DbLock)
+                {
+                    var record = FindRecord(table, key);
+                    if (record == null) return Results.NotFound();
+
+                    var check = DeleteCheck.Check(table.Key, record);
+                    if (check.Blocking.Count > 0)
+                        return Results.Conflict(new { error = "还有其他数据引用这条记录，请先处理", references = check });
+                    if (check.WarningTotal > 0 && force != true)
+                        return Results.Conflict(new { error = "需要确认", needsConfirm = true, references = check });
+
+                    DeleteCheck.Remove(record);
+                    _dirty = true;
+                    MessageQueue.Instance.Enqueue($"网页管理端：从编辑副本删除了 {table.Label} {key}");
+                    return Results.Ok();
                 }
             });
 
@@ -349,6 +389,12 @@ namespace Server.ConsoleHost
         }
 
         private static TableDef Find(string key) => Tables.FirstOrDefault(t => t.Key == key);
+
+        /// <summary>
+        /// Index counters stored in the database can be lower than indexes already in use (seen in
+        /// existing databases); creating a record would then reuse an index. Start above both.
+        /// </summary>
+        private static int MaxIndex(int counter, IEnumerable<int> used) => Math.Max(counter, used.DefaultIfEmpty(0).Max());
 
         /// <summary>MagicInfo has no Index; it is identified by its Spell value.</summary>
         private static int Key(object record, int position) => record switch
@@ -452,6 +498,13 @@ namespace Server.ConsoleHost
         {
             NestedCounters.TryGetValue((owner.GetType(), field), out string counterName);
             var counter = counterName == null ? null : owner.GetType().GetField(counterName);
+
+            if (list.Cast<object>().Any(i => i is RespawnInfo r && r.RespawnIndex == -1))
+                Envir.Edit.RespawnIndex = MaxIndex(Envir.Edit.RespawnIndex,
+                    Envir.Edit.MapInfoList.SelectMany(m => m.Respawns).Select(r => r.RespawnIndex));
+            if (counter != null)
+                counter.SetValue(owner, MaxIndex((int)counter.GetValue(owner),
+                    list.Cast<object>().Select(i => (int)i.GetType().GetField("Index").GetValue(i))));
 
             foreach (var item in list)
             {

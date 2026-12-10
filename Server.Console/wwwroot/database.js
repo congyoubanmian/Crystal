@@ -330,9 +330,48 @@
       } catch (e) { setMsg(msg, '保存失败：' + e.message, 'error'); }
     };
     const actions = el('div', undefined, 'actions');
-    actions.append(save, msg);
+    actions.append(save);
+    if (current.canDelete) {
+      const del = el('button', '删除', 'danger');
+      del.onclick = () => remove(key, title, msg);
+      actions.append(del);
+    }
+    actions.append(msg);
     box.append(actions);
     load();
+  }
+
+  function describeRefs(refs) {
+    const lines = list => list.map(r => `· [${r.where}] ${r.what}`).join('\n');
+    let text = '';
+    if (refs.blocking.length) text += `以下数据还在引用它，需要先修改或删除：\n${lines(refs.blocking.slice(0, 20))}\n`;
+    if (refs.warnings.length) {
+      text += `${text ? '\n' : ''}以下地方提到了它（共 ${refs.warningTotal} 处${refs.warningTotal > refs.warnings.length ? '，只列出前 ' + refs.warnings.length + ' 处' : ''}）：\n`;
+      text += lines(refs.warnings.slice(0, 20));
+      if (refs.warnings.length > 20) text += `\n……还有 ${refs.warningTotal - 20} 处`;
+    }
+    return text;
+  }
+
+  async function remove(key, title, msg) {
+    let refs;
+    try { refs = await api(`/api/db/${current.key}/${key}/references`); }
+    catch (e) { setMsg(msg, '检查引用失败：' + e.message, 'error'); return; }
+
+    if (refs.blocking.length) { alert(`不能删除“${title}”。\n\n${describeRefs(refs)}`); return; }
+    const warn = refs.warningTotal ? `\n\n${describeRefs(refs)}\n\n删除后，玩家身上的这些物品、文件里的这些行会失效。` : '';
+    if (!confirm(`从编辑副本删除${current.label}“${title}”？点“应用修改”后才会真正生效。${warn}`)) return;
+
+    try {
+      await api(`/api/db/${current.key}/${key}?force=${refs.warningTotal > 0}`, { method: 'DELETE' });
+      selected = null;
+      $('dbEditor').replaceChildren(el('div', `已删除“${title}”。点上方“应用修改”后生效，点“放弃修改”可以撤销。`, 'msg ok'));
+      refreshDirty();
+      load();
+    } catch (e) {
+      if (e.body?.references) alert(`删除失败：${e.message}\n\n${describeRefs(e.body.references)}`);
+      else setMsg(msg, '删除失败：' + e.message, 'error');
+    }
   }
 
   $('dbSearchBtn').onclick = () => load(1);
