@@ -22,7 +22,7 @@ namespace Server.ConsoleHost
     internal static class DbAdminApi
     {
         private const int MaxStringLength = 2000;
-        private static readonly object DbLock = new();
+        internal static readonly object DbLock = new();
         private static bool _dirty;
 
         private sealed record TableDef(string Key, string Label, Type Type, Func<System.Collections.IList> List,

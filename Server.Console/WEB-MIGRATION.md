@@ -5,7 +5,7 @@
 | 组件 | 代码量 | 不能在 Linux 上运行的原因 | 网页化方案 | 状态 |
 |---|---|---|---|---|
 | 服务端主窗口（`Server.MirForms/SMain`） | 约 670 行 | WinForms | 内置在 Server.Console 的网页管理面板 | **已完成** |
-| 服务端数据库编辑器（`Server.MirForms` 中约 40 个窗口） | 约 4.8 万行（含 Designer） | WinForms | 网页 CRUD 后台，复用 `Server.Library` 的数据类 | **部分完成**：账号，以及物品、怪物、NPC、魔法、地图的基础字段 |
+| 服务端数据库编辑器（`Server.MirForms` 中约 40 个窗口） | 约 4.8 万行（含 Designer） | WinForms | 网页 CRUD 后台，复用 `Server.Library` 的数据类 | **已完成** |
 | 游戏客户端（`Client/`） | 约 7.3 万行 | SlimDX/Direct3D 9、WinForms、NAudio、WebView2 | 重写渲染、输入和音频层，再加一个 WebSocket 网关 | 未开始 |
 | 素材编辑器（`LibraryEditor`）、素材查看器（`LibraryViewer`） | 约 5600 行 / 1150 行 | WinForms、System.Drawing、Squish (DXT) | 先做网页查看器，再做导入导出 | 未开始 |
 | 更新管理工具（`AutoPatcherAdmin`、`AutoPatcherAdminV2`） | 约 1500 行 / 4100 行 | WinForms、WinSCP | 只服务于 Windows 客户端；改成网页客户端后不再需要 | 不建议做 |
@@ -28,15 +28,16 @@ WinForms 服务端除了主窗口，还有物品、怪物、NPC、地图、任�
 - 任务、商城表；未被 `Save()` 持久化的字段自动隐藏。
 - 角色编辑（`CharacterAdminApi.cs`）：基本信息、物品、技能、标记、在线操作；修改在游戏线程执行，在线时锁定。
 - 攻城表及其嵌套列表；`Configs/` 设置文件编辑和重新加载（行会、钓鱼、邮件等系统设置都在这些文件里）。
+- 地图可视化编辑器（`MapGridApi.cs`、`wwwroot/mapeditor.js`）：服务端用新的 `Map.LoadCellsOnly` 只读格子，
+  不创建刷怪和 NPC；前端 Canvas 画格子和各类区域，支持缩放、平移、拖动、添加、删除。
 - 删除记录（`DeleteCheck.cs`）：数据库引用阻止删除，玩家数据和文本文件引用需要确认。
 - 文本文件编辑器（`FileAdminApi.cs`）：掉落、任务文本、配方、NPC/系统脚本、路线、名单；掉落和配方带校验；
   可以热重载掉落和 NPC 脚本。
 
 还没做：
 - 行会数据（成员、仓库、等级）：行会是运行时对象，WinForms 版也只编辑行会设置
-- 地图可视化编辑器（`VisualMapInfo`）：需要在 Canvas 上画地图，工作量最大
 
-剩下：地图可视化编辑器。
+数据库管理端已全部完成。
 
 现在的临时办法：在 Windows 上用 WinForms 服务端编辑数据库，再把 `Server.MirDB` 上传到 Linux（替换前先停服）。
 

@@ -331,6 +331,11 @@
     };
     const actions = el('div', undefined, 'actions');
     actions.append(save);
+    if (current.key === 'maps') {
+      const vis = el('button', '可视化编辑');
+      vis.onclick = () => window.MapEditor.open(key, title);
+      actions.append(vis);
+    }
     if (current.canDelete) {
       const del = el('button', '删除', 'danger');
       del.onclick = () => remove(key, title, msg);

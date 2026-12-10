@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -42,7 +43,9 @@ namespace Server.ConsoleHost
             byte[] tokenBytes = Encoding.UTF8.GetBytes(token);
 
             builder.WebHost.UseUrls(url);
+            builder.Services.AddResponseCompression();
             var app = builder.Build();
+            app.UseResponseCompression();
 
             var webRoot = new PhysicalFileProvider(Path.Combine(AppContext.BaseDirectory, "wwwroot"));
             app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = webRoot });
@@ -68,6 +71,7 @@ namespace Server.ConsoleHost
             DbAdminApi.Map(app);
             FileAdminApi.Map(app);
             CharacterAdminApi.Map(app);
+            MapGridApi.Map(app);
 
             app.StartAsync().GetAwaiter().GetResult();
             Console.WriteLine($"Web admin panel listening on {url}");

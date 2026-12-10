@@ -47,6 +47,61 @@ namespace Server.MirEnvir
             Thread = Envir.Random.Next(Settings.ThreadLimit);
         }
 
+        /// <summary>For <see cref="LoadCellsOnly"/>: no thread assignment (Envir.Random is not thread safe).</summary>
+        private Map(MapInfo info, bool cellsOnly)
+        {
+            Info = info;
+        }
+
+        /// <summary>
+        /// Reads only the cell grid of a map file, without creating spawns, NPCs, safe zones or mines.
+        /// Safe to call from any thread (used by the web map editor). Returns null if the file is missing.
+        /// </summary>
+        public static Map LoadCellsOnly(MapInfo info)
+        {
+            var map = new Map(info, cellsOnly: true);
+            return map.LoadCells() ? map : null;
+        }
+
+        private bool LoadCells()
+        {
+            string fileName = PathHelper.Resolve(Path.Combine(Settings.MapPath, Info.FileName + ".map"));
+            if (!File.Exists(fileName)) return false;
+
+            byte[] fileBytes = File.ReadAllBytes(fileName);
+            switch (FindType(fileBytes))
+            {
+                case 0:
+                    LoadMapCellsv0(fileBytes);
+                    break;
+                case 1:
+                    LoadMapCellsv1(fileBytes);
+                    break;
+                case 2:
+                    LoadMapCellsv2(fileBytes);
+                    break;
+                case 3:
+                    LoadMapCellsv3(fileBytes);
+                    break;
+                case 4:
+                    LoadMapCellsv4(fileBytes);
+                    break;
+                case 5:
+                    LoadMapCellsv5(fileBytes);
+                    break;
+                case 6:
+                    LoadMapCellsv6(fileBytes);
+                    break;
+                case 7:
+                    LoadMapCellsv7(fileBytes);
+                    break;
+                case 100:
+                    LoadMapCellsV100(fileBytes);
+                    break;
+            }
+            return true;
+        }
+
         public Door AddDoor(byte DoorIndex, Point location)
         {
             DoorIndex = (byte)(DoorIndex & 0x7F);
@@ -433,41 +488,8 @@ namespace Server.MirEnvir
         {
             try
             {
-                string fileName = PathHelper.Resolve(Path.Combine(Settings.MapPath, Info.FileName + ".map"));
-                if (File.Exists(fileName))
+                if (LoadCells())
                 {
-                    byte[] fileBytes = File.ReadAllBytes(fileName);
-                    switch(FindType(fileBytes))
-                    {
-                        case 0:
-                            LoadMapCellsv0(fileBytes);
-                            break;
-                        case 1:
-                            LoadMapCellsv1(fileBytes);
-                            break;
-                        case 2:
-                            LoadMapCellsv2(fileBytes);
-                            break;
-                        case 3:
-                            LoadMapCellsv3(fileBytes);
-                            break;
-                        case 4:
-                            LoadMapCellsv4(fileBytes);
-                            break;
-                        case 5:
-                            LoadMapCellsv5(fileBytes);
-                            break;
-                        case 6:
-                            LoadMapCellsv6(fileBytes);
-                            break;
-                        case 7:
-                            LoadMapCellsv7(fileBytes);
-                            break;
-                        case 100:
-                            LoadMapCellsV100(fileBytes);
-                            break;
-                    }
-
                     GetWalkableCells();
                     
                     for (int i = 0; i < Info.Respawns.Count; i++)
