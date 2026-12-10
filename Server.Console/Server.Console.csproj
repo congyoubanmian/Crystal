@@ -31,6 +31,10 @@
     <None Include="..\Server.MirForms\Localization\*.json" Link="Localization\%(Filename)%(Extension)">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
+    <!-- Client language file: Chinese names for enum values shown in the web database editor. -->
+    <None Include="..\Client\Localization\*.json" Link="Localization\Client\%(Filename)%(Extension)">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
     <None Update="log4net.config">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>

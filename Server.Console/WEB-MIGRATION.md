@@ -5,7 +5,7 @@
 | 组件 | 代码量 | 不能在 Linux 上运行的原因 | 网页化方案 | 状态 |
 |---|---|---|---|---|
 | 服务端主窗口（`Server.MirForms/SMain`） | 约 670 行 | WinForms | 内置在 Server.Console 的网页管理面板 | **已完成** |
-| 服务端数据库编辑器（`Server.MirForms` 中约 40 个窗口） | 约 4.8 万行（含 Designer） | WinForms | 网页 CRUD 后台，复用 `Server.Library` 的数据类 | 未开始 |
+| 服务端数据库编辑器（`Server.MirForms` 中约 40 个窗口） | 约 4.8 万行（含 Designer） | WinForms | 网页 CRUD 后台，复用 `Server.Library` 的数据类 | **部分完成**：账号，以及物品、怪物、NPC、魔法、地图的基础字段 |
 | 游戏客户端（`Client/`） | 约 7.3 万行 | SlimDX/Direct3D 9、WinForms、NAudio、WebView2 | 重写渲染、输入和音频层，再加一个 WebSocket 网关 | 未开始 |
 | 素材编辑器（`LibraryEditor`）、素材查看器（`LibraryViewer`） | 约 5600 行 / 1150 行 | WinForms、System.Drawing、Squish (DXT) | 先做网页查看器，再做导入导出 | 未开始 |
 | 更新管理工具（`AutoPatcherAdmin`、`AutoPatcherAdminV2`） | 约 1500 行 / 4100 行 | WinForms、WinSCP | 只服务于 Windows 客户端；改成网页客户端后不再需要 | 不建议做 |
@@ -19,10 +19,20 @@
 WinForms 服务端除了主窗口，还有物品、怪物、NPC、地图、任务、魔法、掉落、商城、行会、攻城、账号、角色等编辑窗口。
 它们读写的都是 `Envir.Edit` 里的 `*InfoList` 对象，最后调用 `SaveDB()` 写回 `Server.MirDB`。
 
-做法：在 Server.Console 里按数据类型增加 `GET/PUT /api/db/{type}` 接口，前端用表格加表单的形式编辑。
-地图可视化编辑器（`VisualMapInfo`）需要在 Canvas 上画地图，工作量最大。
+已完成（`Server.Console/DbAdminApi.cs`）：
+- `GET/PUT/POST /api/db/{type}`：用反射读取数据类的公开字段，支持文本、数字（按类型检查范围）、开关、枚举、
+  多选枚举、坐标、颜色、属性表（`Stats`）。数据类以后新增字段时，网页上会自动出现。
+- `/api/db/apply`：停止游戏世界 → 保存编辑副本 → 启动游戏世界。
+- `/api/accounts`：账号搜索、封禁、管理员、重置密码。
 
-建议的顺序：账号/角色 → 物品 → 怪物 → NPC → 掉落 → 其余。
+还没做：
+- 嵌套列表：地图的刷怪点、安全区、传送点、矿区；NPC 的任务列表；物品的随机属性
+- 掉落编辑器、任务、配方、商城、行会、攻城、龙、矿、宝石等系统设置
+- 删除记录：其他数据按编号引用这些记录，删除前要先检查引用
+- 角色编辑（背包、装备、技能）
+- 地图可视化编辑器（`VisualMapInfo`）：需要在 Canvas 上画地图，工作量最大
+
+建议的顺序：嵌套列表（地图刷怪、传送点）→ 掉落 → 任务、商城 → 角色 → 其余。
 
 现在的临时办法：在 Windows 上用 WinForms 服务端编辑数据库，再把 `Server.MirDB` 上传到 Linux（替换前先停服）。
 
