@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>传奇 网页版</title>
+<link rel="stylesheet" href="game.css">
+</head>
+<body>
+
+<!-- 登录 -->
+<section id="scr-login" class="screen panel">
+  <h1>传奇 网页版</h1>
+  <div class="form">
+    <label>账号</label><input id="loginId" autocomplete="username" maxlength="15">
+    <label>密码</label><input id="loginPw" type="password" autocomplete="current-password" maxlength="15">
+  </div>
+  <div class="row">
+    <button id="loginBtn" class="primary">登录</button>
+    <button id="toRegisterBtn">注册账号</button>
+  </div>
+  <div class="msg" id="loginMsg"></div>
+</section>
+
+<!-- 注册 -->
+<section id="scr-register" class="screen panel hidden">
+  <h1>注册账号</h1>
+  <div class="form">
+    <label>账号</label><input id="regId" maxlength="15" placeholder="3-15 位字母或数字">
+    <label>密码</label><input id="regPw" type="password" maxlength="15" placeholder="5-15 位">
+    <label>确认密码</label><input id="regPw2" type="password" maxlength="15">
+    <label>昵称</label><input id="regName" maxlength="20">
+    <label>邮箱</label><input id="regEmail" maxlength="50">
+  </div>
+  <div class="row">
+    <button id="registerBtn" class="primary">注册</button>
+    <button id="backToLoginBtn">返回</button>
+  </div>
+  <div class="msg" id="regMsg"></div>
+</section>
+
+<!-- 选择角色 -->
+<section id="scr-select" class="screen panel hidden">
+  <h1>选择角色</h1>
+  <div id="charList" class="charList"></div>
+  <div class="row">
+    <button id="startBtn" class="primary">开始游戏</button>
+    <button id="deleteBtn" class="danger">删除角色</button>
+    <button id="logoutBtn">退出</button>
+  </div>
+  <h2>创建角色</h2>
+  <div class="row">
+    <input id="newName" maxlength="15" placeholder="角色名">
+    <select id="newClass">
+      <option value="0">战士</option><option value="1">法师</option><option value="2">道士</option>
+      <option value="3">刺客</option><option value="4">弓箭手</option>
+    </select>
+    <select id="newGender"><option value="0">男</option><option value="1">女</option></select>
+    <button id="createBtn">创建</button>
+  </div>
+  <div class="msg" id="selectMsg"></div>
+</section>
+
+<!-- 游戏 -->
+<section id="scr-game" class="screen hidden">
+  <canvas id="view"></canvas>
+  <div class="hud">
+    <div id="hudName"></div>
+    <div class="bar"><div id="hpBar" class="fill hp"></div><span id="hpText"></span></div>
+    <div class="bar"><div id="mpBar" class="fill mp"></div><span id="mpText"></span></div>
+    <div class="bar"><div id="expBar" class="fill exp"></div><span id="expText"></span></div>
+    <div id="hudMap" class="muted"></div>
+  </div>
+  <div class="chat">
+    <div id="chatLog"></div>
+    <input id="chatInput" maxlength="200" placeholder="按 Enter 输入聊天，/ 开头为指令">
+  </div>
+  <div class="help muted">
+    方向键或 WASD/QEZC 移动，按住 Shift 跑步；点击地面走过去；
+    点击相邻的怪物或按空格攻击；G 拾取；Enter 聊天
+  </div>
+</section>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="proto.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

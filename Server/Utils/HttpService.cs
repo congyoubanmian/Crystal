@@ -7,7 +7,7 @@ namespace Server.Library.Utils
     {
         protected string Host;
         private HttpListener _listener;
-        private bool _isActive = true;
+        private volatile bool _isActive = true;
 
         protected HttpService()
         {
@@ -32,6 +32,14 @@ namespace Server.Library.Utils
                     _listener.Prefixes.Add(s);
                 }
                 _listener.Start();
+
+                // Stop() may have run while this thread was starting (before _listener existed).
+                if (!_isActive || token.IsCancellationRequested)
+                {
+                    _listener.Stop();
+                    return;
+                }
+
                 MessageQueue.Instance.Enqueue(GameLanguage.ServerTextMap.GetLocalization(ServerTextKeys.HttpServiceStarted));
             }
             catch (Exception err)

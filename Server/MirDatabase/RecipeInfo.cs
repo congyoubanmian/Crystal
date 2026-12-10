@@ -44,7 +44,7 @@ namespace Server.MirDatabase
 
         private void LoadIngredients(string recipe)
         {
-            List<string> lines = File.ReadAllLines(Path.Combine(Settings.RecipePath, recipe + ".txt")).ToList();
+            List<string> lines = File.ReadAllLines(PathHelper.Resolve(Path.Combine(Settings.RecipePath, recipe + ".txt"))).ToList();
 
             Tools = new List<UserItem>();
             Ingredients = new List<UserItem>();

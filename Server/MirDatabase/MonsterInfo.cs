@@ -495,7 +495,7 @@ namespace Server.MirDatabase
 
                 var subPath = match.Groups[1].Value;
 
-                string path = Path.Combine(Settings.DropPath, subPath);
+                string path = PathHelper.Resolve(Path.Combine(Settings.DropPath, subPath));
 
                 newLines = File.ReadAllLines(path).ToList();
 

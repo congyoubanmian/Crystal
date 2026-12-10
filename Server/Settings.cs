@@ -374,6 +374,17 @@ namespace Server
             }
         }
 
+        /// <summary>
+        /// Reloads all settings from the files on disk (after they were edited outside the server).
+        /// Setup.ini is cached by <see cref="Reader"/>, so the cache is refreshed first; otherwise
+        /// <see cref="Save"/> would later write the stale values back over the edited file.
+        /// </summary>
+        public static void ReloadFromDisk()
+        {
+            Reader.Reload();
+            Load();
+        }
+
         public static void Load()
         {            
             //General
@@ -573,7 +584,7 @@ namespace Server
             if (!Directory.Exists(MinimapsPath))
                 Directory.CreateDirectory(MinimapsPath);
 
-            string fileName = Path.Combine(Settings.NPCPath, DefaultNPCFilename + ".txt");
+            string fileName = PathHelper.Resolve(Path.Combine(Settings.NPCPath, DefaultNPCFilename + ".txt"));
 
             if (!File.Exists(fileName))
             {
@@ -581,7 +592,7 @@ namespace Server
                 NewFile.Close();
             }
 
-            fileName = Path.Combine(Settings.NPCPath, MonsterNPCFilename + ".txt");
+            fileName = PathHelper.Resolve(Path.Combine(Settings.NPCPath, MonsterNPCFilename + ".txt"));
 
             if (!File.Exists(fileName))
             {
@@ -589,7 +600,7 @@ namespace Server
                 NewFile.Close();
             }
 
-            fileName = Path.Combine(Settings.NPCPath, RobotNPCFilename + ".txt");
+            fileName = PathHelper.Resolve(Path.Combine(Settings.NPCPath, RobotNPCFilename + ".txt"));
 
             if (!File.Exists(fileName))
             {
@@ -618,7 +629,7 @@ namespace Server
             LoadWorldMap();
             LoadHeroSettings();
 
-            string languageDirectory = @".\Localization\";
+            string languageDirectory = Path.Combine(".", "Localization");
             if (!Directory.Exists(languageDirectory))
             {
                 Directory.CreateDirectory(languageDirectory);

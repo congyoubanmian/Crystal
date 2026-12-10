@@ -20,8 +20,13 @@ namespace Server.Library.Utils
             _thread.Start(tokenSource.Token);
         }
 
+        private int _stopped;
+
         public new void Stop()
         {
+            // Can be called from Envir.Stop() and from the work loop shutting down; only stop once.
+            if (Interlocked.Exchange(ref _stopped, 1) == 1) return;
+
             base.Stop();
             
             tokenSource.Cancel();
@@ -97,7 +102,7 @@ namespace Server.Library.Utils
 
         void AddNameList(string playerName, string fileName)
         {
-            fileName = Path.Combine(Settings.NameListPath, fileName);
+            fileName = PathHelper.Resolve(Path.Combine(Settings.NameListPath, fileName));
             var sDirectory = Path.GetDirectoryName(fileName);
             Directory.CreateDirectory(sDirectory ?? throw new InvalidOperationException());
             if (!File.Exists(fileName))

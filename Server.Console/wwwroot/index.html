@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crystal 服务端管理</title>
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+
+<section id="login">
+  <h2>输入管理令牌</h2>
+  <div class="row">
+    <input id="token" type="password" placeholder="Admin Token" autocomplete="current-password">
+    <button id="loginBtn">登录</button>
+  </div>
+  <div class="msg" id="loginMsg">令牌在 appsettings.json 的 Admin:Token 中配置，未配置时启动日志会打印一个临时令牌。</div>
+</section>
+
+<div id="app" class="hidden">
+  <header>
+    <h1>Crystal 服务端管理</h1>
+    <span id="runState"></span>
+    <nav>
+      <button class="tab active" data-view="overview">概览</button>
+      <button class="tab" data-view="accounts">账号</button>
+      <button class="tab" data-view="characters">角色</button>
+      <button class="tab" data-view="database">数据库</button>
+      <button class="tab" data-view="files">文件</button>
+    </nav>
+    <span class="spacer"></span>
+    <button id="clearIpBtn">清除封禁 IP</button>
+    <button id="rebootBtn" class="danger">重启游戏世界</button>
+    <button id="logoutBtn">退出</button>
+  </header>
+
+  <div id="dirtyBar" class="dirty hidden">
+    数据库有未应用的修改。应用时会保存 Server.MirDB 并重启游戏世界，在线玩家会被断开。
+    <button id="applyBtn" class="primary">应用修改</button>
+    <button id="discardBtn">放弃修改</button>
+  </div>
+
+  <!-- 概览 -->
+  <main id="view-overview" class="view grid2">
+    <section class="wide">
+      <h2>运行状态</h2>
+      <div class="stats" id="stats"></div>
+    </section>
+
+    <section>
+      <h2>在线玩家 <span id="playerCount"></span></h2>
+      <div class="scroll" style="max-height:360px">
+        <table>
+          <thead><tr><th>编号</th><th>角色名</th><th>等级</th><th>职业</th><th>性别</th><th>地图</th><th></th></tr></thead>
+          <tbody id="players"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>全服公告</h2>
+      <div class="row">
+        <input id="broadcastText" maxlength="200" placeholder="输入公告内容">
+        <button id="broadcastBtn">发送</button>
+      </div>
+      <div class="msg" id="broadcastMsg"></div>
+    </section>
+
+    <section class="wide">
+      <h2>日志
+        <select id="logFilter" style="margin-left:8px">
+          <option value="all">全部</option>
+          <option value="server">服务器</option>
+          <option value="chat">聊天</option>
+          <option value="debug">调试</option>
+        </select>
+      </h2>
+      <div id="logs"></div>
+    </section>
+  </main>
+
+  <!-- 账号 -->
+  <main id="view-accounts" class="view split hidden">
+    <section class="listPane">
+      <div class="row">
+        <select id="accBy">
+          <option value="account">按账号</option>
+          <option value="player">按角色名</option>
+          <option value="ip">按 IP</option>
+        </select>
+        <input id="accSearch" placeholder="搜索，留空显示全部">
+        <button id="accSearchBtn">搜索</button>
+      </div>
+      <div class="scroll">
+        <table class="clickable">
+          <thead><tr><th>编号</th><th>账号</th><th>角色数</th><th>管理员</th><th>封禁</th><th>最后登录</th><th>在线</th></tr></thead>
+          <tbody id="accRows"></tbody>
+        </table>
+      </div>
+      <div class="pager" id="accPager"></div>
+    </section>
+    <section class="editPane" id="accEditor">
+      <div class="msg">选择左侧的账号进行编辑。</div>
+    </section>
+  </main>
+
+  <!-- 角色 -->
+  <main id="view-characters" class="view split hidden">
+    <section class="listPane">
+      <div class="row">
+        <input id="chrSearch" placeholder="按角色名、账号或编号搜索">
+        <label><input type="checkbox" id="chrDeleted"> 包含已删除</label>
+        <button id="chrSearchBtn">搜索</button>
+      </div>
+      <div class="scroll">
+        <table class="clickable">
+          <thead><tr><th>编号</th><th>角色名</th><th>等级</th><th>职业</th><th>账号</th><th>地图</th><th>状态</th></tr></thead>
+          <tbody id="chrRows"></tbody>
+        </table>
+      </div>
+      <div class="pager" id="chrPager"></div>
+    </section>
+    <section class="editPane" id="chrEditor">
+      <div class="msg">选择左侧的角色。</div>
+    </section>
+  </main>
+
+  <!-- 数据库 -->
+  <main id="view-database" class="view split hidden">
+    <section class="listPane">
+      <div class="row">
+        <select id="dbType"></select>
+        <input id="dbSearch" placeholder="按名称或编号搜索">
+        <button id="dbSearchBtn">搜索</button>
+        <button id="dbCreateBtn">新增</button>
+      </div>
+      <div class="scroll">
+        <table class="clickable">
+          <thead id="dbHead"></thead>
+          <tbody id="dbRows"></tbody>
+        </table>
+      </div>
+      <div class="pager" id="dbPager"></div>
+    </section>
+    <section class="editPane" id="dbEditor">
+      <div class="msg">选择左侧的记录进行编辑。修改先保存在编辑副本里，点上方“应用修改”后才会生效。</div>
+    </section>
+  </main>
+
+  <!-- 文件 -->
+  <main id="view-files" class="view split hidden">
+    <section class="listPane">
+      <div class="row">
+        <select id="fileRoot"></select>
+        <input id="fileSearch" placeholder="按文件名搜索">
+        <button id="fileSearchBtn">搜索</button>
+        <button id="fileNewBtn">新建</button>
+      </div>
+      <div class="msg" id="fileCount"></div>
+      <div class="scroll">
+        <table class="clickable"><tbody id="fileRows"></tbody></table>
+      </div>
+    </section>
+    <section class="editPane fileEditor">
+      <h2 id="fileTitle">选择左侧的文件</h2>
+      <textarea id="fileText" spellcheck="false" disabled></textarea>
+      <div class="actions">
+        <button id="fileSaveBtn" class="primary">保存 (Ctrl+S)</button>
+        <button id="fileCheckBtn">检查</button>
+        <button id="fileReloadBtn" class="hidden">重新加载</button>
+        <div class="msg" id="fileMsg"></div>
+      </div>
+      <div id="fileIssues"></div>
+    </section>
+  </main>
+</div>
+
+<script src="admin.js"></script>
+<script src="accounts.js"></script>
+<script src="characters.js"></script>
+<script src="database.js"></script>
+<script src="files.js"></script>
+<script src="mapeditor.js"></script>
+</body>
+</html>
