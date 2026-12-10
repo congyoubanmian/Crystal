@@ -28,7 +28,11 @@
     MonsterIndex: '怪物', Count: '数量', Spread: '范围', Delay: '刷新间隔(分)', RandomDelay: '随机间隔(分)',
     Direction: '方向', RoutePath: '巡逻路线', SaveRespawnTime: '保存刷新时间', RespawnTicks: '刷新刻度',
     Size: '大小', StartPoint: '出生点', Source: '起点', Destination: '终点', NeedMove: '需要移动', ConquestIndex: '攻城编号',
-    Mine: '矿类型', GIndex: '商城编号', ItemIndex: '物品', GoldPrice: '金币价格', CreditPrice: '元宝价格',
+    Mine: '矿类型', FullMap: '全图', PalaceIndex: '皇宫地图', ExtraMaps: '附加地图', ConquestGuards: '弓箭手',
+    ConquestGates: '城门', ConquestWalls: '城墙', ConquestSieges: '攻城器械', ConquestFlags: '旗帜', ControlPoints: '控制点',
+    StartHour: '开始时间(时)', WarLength: '持续(分钟)', Game: '玩法', Monday: '周一', Tuesday: '周二', Wednesday: '周三',
+    Thursday: '周四', Friday: '周五', Saturday: '周六', Sunday: '周日', KingLocation: '国王位置', KingSize: '国王范围',
+    MobIndex: '怪物', RepairCost: '修理费用', GIndex: '商城编号', ItemIndex: '物品', GoldPrice: '金币价格', CreditPrice: '元宝价格',
     Category: '分类', Class: '职业', Stock: '库存', iStock: '个人限购', Deal: '特价', TopItem: '热卖',
     CanBuyGold: '可用金币买', CanBuyCredit: '可用元宝买', Group: '分组', RequiredQuest: '前置任务',
     RequiredMinLevel: '最低等级', RequiredMaxLevel: '最高等级', GotoMessage: '前往提示', KillMessage: '击杀提示',
@@ -152,7 +156,7 @@
   }
 
   // ---- index fields: show the referenced record's name next to the number
-  const REFS = { MonsterIndex: 'monsters', MapIndex: 'maps', ItemIndex: 'items', NpcIndex: 'npcs' };
+  const REFS = { MonsterIndex: 'monsters', MobIndex: 'monsters', MapIndex: 'maps', PalaceIndex: 'maps', ItemIndex: 'items', NpcIndex: 'npcs' };
   const nameCache = {};
   async function names(type) {
     if (!nameCache[type]) nameCache[type] = api(`/api/db/${type}/names`).then(list => new Map(list.map(x => [x.key, x.name])));
@@ -248,6 +252,17 @@
       }
       case 'stats': return statsEditor(f, value);
       case 'list': return listEditor(f, value);
+      case 'intlist': {
+        const t = Object.assign(document.createElement('input'), { type: 'text', value: (value || []).join(', '), placeholder: '编号，用逗号分隔' });
+        const hint = el('div', '', 'refName');
+        const update = async () => {
+          const m = await names(f.refTable);
+          hint.textContent = t.read().map(v => `${v}:${m.get(v) ?? '不存在'}`).join('  ');
+        };
+        t.read = () => t.value.split(/[,，\s]+/).filter(Boolean).map(Number);
+        t.addEventListener('input', update); update();
+        const w = el('div'); w.append(t, hint); w.read = t.read; return w;
+      }
       case 'point': {
         const p = el('div', undefined, 'pair');
         const x = Object.assign(document.createElement('input'), { type: 'number', value: value?.x ?? 0 });

@@ -16,7 +16,10 @@ namespace Server.ConsoleHost
         private const long MaxFileBytes = 2 * 1024 * 1024;
         private static readonly object FileLock = new();
 
-        private sealed record RootDef(string Key, string Label, Func<string> Path, string Reload);
+        private sealed record RootDef(string Key, string Label, Func<string> Path, string Reload, string[] Extensions = null)
+        {
+            public string[] AllowedExtensions => Extensions ?? new[] { ".txt" };
+        }
 
         private static readonly RootDef[] Roots =
         {
@@ -27,13 +30,14 @@ namespace Server.ConsoleHost
             new("system", "系统脚本", () => System.IO.Path.Combine(Settings.EnvirPath, "SystemScripts"), "npcs"),
             new("routes", "巡逻路线", () => Settings.RoutePath, null),
             new("namelists", "名单", () => Settings.NameListPath, null),
+            new("configs", "系统设置 (Configs)", () => Settings.ConfigPath, "settings", new[] { ".ini", ".txt" }),
         };
 
         private static readonly string BackupRoot = Path.Combine(".", "Back Up", "Files");
 
         public static void Map(WebApplication app)
         {
-            app.MapGet("/api/files", () => Results.Ok(Roots.Select(r => new { key = r.Key, label = r.Label, reload = r.Reload })));
+            app.MapGet("/api/files", () => Results.Ok(Roots.Select(r => new { key = r.Key, label = r.Label, reload = r.Reload, extensions = r.AllowedExtensions })));
 
             app.MapGet("/api/files/{root}", (string root, string q) =>
             {
@@ -42,7 +46,8 @@ namespace Server.ConsoleHost
                 string dir = Path.GetFullPath(def.Path());
                 if (!Directory.Exists(dir)) return Results.Ok(Array.Empty<object>());
 
-                var files = Directory.EnumerateFiles(dir, "*.txt", SearchOption.AllDirectories)
+                var files = Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
+                    .Where(f => def.AllowedExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()))
                     .Select(f => new FileInfo(f))
                     .Select(f => new
                     {
@@ -114,6 +119,7 @@ namespace Server.ConsoleHost
                     File.WriteAllText(tmp, text, new UTF8Encoding(bom));
                     File.Move(tmp, full, overwrite: true);
                     MessageQueue.Instance.Enqueue($"网页管理端：已保存 {def.Label} {path}");
+                    if (def.Reload == "settings") WorldControl.ConfigsChangedOnDisk = true;
 
                     return Results.Ok(new { modified = File.GetLastWriteTimeUtc(full), issues });
                 }
@@ -126,6 +132,13 @@ namespace Server.ConsoleHost
                     case "drops": Envir.Main.ReloadDrops(); return Results.Ok();
                     case "npcs": Envir.Main.ReloadNPCs(); return Results.Ok();
                     case "linemessages": Envir.Main.ReloadLineMessages(); return Results.Ok();
+                    case "settings":
+                        bool done = WorldControl.TryRestart("重新加载系统设置", () =>
+                        {
+                            Settings.ReloadFromDisk();
+                            WorldControl.ConfigsChangedOnDisk = false;
+                        });
+                        return done ? Results.Ok() : Results.Conflict(new { error = "正在重启游戏世界，请稍候" });
                     default: return Results.NotFound();
                 }
             });
@@ -141,7 +154,8 @@ namespace Server.ConsoleHost
             error = null;
             if (def == null) { error = "未知目录"; return false; }
             if (string.IsNullOrWhiteSpace(path) || path.Length > 260) { error = "文件路径无效"; return false; }
-            if (!path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) { error = "只能编辑 .txt 文件"; return false; }
+            if (!def.AllowedExtensions.Contains(Path.GetExtension(path).ToLowerInvariant()))
+            { error = $"只能编辑 {string.Join("、", def.AllowedExtensions)} 文件"; return false; }
 
             string baseDir = Path.GetFullPath(def.Path());
             string candidate = Path.GetFullPath(Path.Combine(baseDir, path.Replace('\\', '/')));
@@ -173,6 +187,7 @@ namespace Server.ConsoleHost
 
             if (def.Key == "drops") ValidateDrops(lines, issues);
             else if (def.Key == "recipes") ValidateRecipe(path, lines, issues);
+            else if (path.EndsWith(".ini", StringComparison.OrdinalIgnoreCase)) ValidateIni(lines, issues);
 
             return issues;
         }
@@ -265,6 +280,35 @@ namespace Server.ConsoleHost
                     else if (key == "amount" && !ushort.TryParse(data[1], out _))
                         issues.Add(new(n, "error", "amount 必须是 0-65535 的整数"));
                 }
+            }
+        }
+
+        /// <summary>Matches what InIReader understands: [Section] headers and Key=Value lines.</summary>
+        private static void ValidateIni(string[] lines, List<Issue> issues)
+        {
+            bool inSection = false;
+            var seen = new HashSet<string>();
+            string section = null;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i];
+                int n = i + 1;
+                if (line.Trim().Length == 0 || line.StartsWith(";") || line.StartsWith("#")) continue;
+
+                if (line.StartsWith("[") && line.EndsWith("]"))
+                {
+                    section = line;
+                    inSection = true;
+                    if (!seen.Add("S" + line)) issues.Add(new(n, "warning", $"重复的段 {line}，服务端只读第一个"));
+                    continue;
+                }
+                if (line.TrimStart().StartsWith("[")) { issues.Add(new(n, "error", "段名前后不能有空格，格式应为 [名称]")); continue; }
+                if (!line.Contains('=')) { issues.Add(new(n, "error", "格式应为 键=值")); continue; }
+                if (!inSection) issues.Add(new(n, "warning", "这一行不在任何 [段] 下面，不会被读取"));
+
+                string key = line.Split('=')[0];
+                if (key != key.Trim()) issues.Add(new(n, "error", "等号左边不能有空格，服务端按原样匹配键名"));
+                if (!seen.Add(section + "|" + key)) issues.Add(new(n, "warning", $"重复的键 {key}，服务端只读第一个"));
             }
         }
 

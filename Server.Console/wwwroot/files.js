@@ -22,7 +22,7 @@
     if (dirty() && !confirm('当前文件有未保存的修改，确定离开？')) { $('fileRoot').value = root.key; return; }
     root = roots.find(r => r.key === key);
     $('fileReloadBtn').classList.toggle('hidden', !root.reload);
-    $('fileReloadBtn').textContent = root.reload === 'drops' ? '重新加载掉落' : '重新加载 NPC 脚本';
+    $('fileReloadBtn').textContent = { drops: '重新加载掉落', npcs: '重新加载 NPC 脚本', settings: '应用设置（重启游戏世界）' }[root.reload] || '重新加载';
     closeFile();
     await list();
   }
@@ -91,7 +91,7 @@
       open.modified = r.modified; open.isNew = false;
       savedText = $('fileText').value;
       showIssues(r.issues);
-      setMsg($('fileMsg'), root.reload ? '已保存。点“重新加载”让运行中的服务器使用新内容。' : '已保存。需要重启游戏世界才会生效。', 'ok');
+      setMsg($('fileMsg'), root.reload === 'settings' ? '已保存。点“应用设置”后生效。' : root.reload ? '已保存。点“重新加载”让运行中的服务器使用新内容。' : '已保存。需要重启游戏世界才会生效。', 'ok');
       list();
     } catch (e) {
       if (e.body?.issues) {
@@ -126,6 +126,7 @@
     $('fileIssues').replaceChildren();
   };
   $('fileReloadBtn').onclick = async () => {
+    if (root.reload === 'settings' && !confirm('重新读取 Configs 下的所有设置并重启游戏世界，在线玩家会被断开。确定吗？')) return;
     try { await api(`/api/reload/${root.reload}`, { method: 'POST' }); setMsg($('fileMsg'), '已重新加载', 'ok'); }
     catch (e) { setMsg($('fileMsg'), '重新加载失败：' + e.message, 'error'); }
   };

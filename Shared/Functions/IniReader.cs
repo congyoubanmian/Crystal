@@ -29,6 +29,20 @@ public class InIReader
     }
     #endregion
 
+    /// <summary>Re-reads the file from disk, discarding the cached contents.</summary>
+    public void Reload()
+    {
+        _contents.Clear();
+        try
+        {
+            if (File.Exists(_fileName))
+                _contents.AddRange(File.ReadAllLines(_fileName));
+        }
+        catch
+        {
+        }
+    }
+
     #region Functions
     private string FindValue(string section, string key)
     {

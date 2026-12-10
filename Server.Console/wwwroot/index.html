@@ -24,6 +24,7 @@
     <nav>
       <button class="tab active" data-view="overview">概览</button>
       <button class="tab" data-view="accounts">账号</button>
+      <button class="tab" data-view="characters">角色</button>
       <button class="tab" data-view="database">数据库</button>
       <button class="tab" data-view="files">文件</button>
     </nav>
@@ -103,6 +104,27 @@
     </section>
   </main>
 
+  <!-- 角色 -->
+  <main id="view-characters" class="view split hidden">
+    <section class="listPane">
+      <div class="row">
+        <input id="chrSearch" placeholder="按角色名、账号或编号搜索">
+        <label><input type="checkbox" id="chrDeleted"> 包含已删除</label>
+        <button id="chrSearchBtn">搜索</button>
+      </div>
+      <div class="scroll">
+        <table class="clickable">
+          <thead><tr><th>编号</th><th>角色名</th><th>等级</th><th>职业</th><th>账号</th><th>地图</th><th>状态</th></tr></thead>
+          <tbody id="chrRows"></tbody>
+        </table>
+      </div>
+      <div class="pager" id="chrPager"></div>
+    </section>
+    <section class="editPane" id="chrEditor">
+      <div class="msg">选择左侧的角色。</div>
+    </section>
+  </main>
+
   <!-- 数据库 -->
   <main id="view-database" class="view split hidden">
     <section class="listPane">
@@ -155,6 +177,7 @@
 
 <script src="admin.js"></script>
 <script src="accounts.js"></script>
+<script src="characters.js"></script>
 <script src="database.js"></script>
 <script src="files.js"></script>
 </body>

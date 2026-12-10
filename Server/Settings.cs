@@ -374,6 +374,17 @@ namespace Server
             }
         }
 
+        /// <summary>
+        /// Reloads all settings from the files on disk (after they were edited outside the server).
+        /// Setup.ini is cached by <see cref="Reader"/>, so the cache is refreshed first; otherwise
+        /// <see cref="Save"/> would later write the stale values back over the edited file.
+        /// </summary>
+        public static void ReloadFromDisk()
+        {
+            Reader.Reload();
+            Load();
+        }
+
         public static void Load()
         {            
             //General

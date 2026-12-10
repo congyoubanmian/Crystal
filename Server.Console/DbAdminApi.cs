@@ -24,7 +24,6 @@ namespace Server.ConsoleHost
         private const int MaxStringLength = 2000;
         private static readonly object DbLock = new();
         private static bool _dirty;
-        private static int _applying;
 
         private sealed record TableDef(string Key, string Label, Type Type, Func<System.Collections.IList> List,
             Func<object> Create, string[] Columns);
@@ -49,6 +48,14 @@ namespace Server.ConsoleHost
             new("quests", "任务", typeof(QuestInfo), () => Envir.Edit.QuestInfoList,
                 () => { Envir.Edit.CreateQuestInfo(); return Envir.Edit.QuestInfoList[^1]; },
                 new[] { "Index", "Name", "Group", "Type", "FileName", "RequiredMinLevel" }),
+            new("conquests", "攻城", typeof(ConquestInfo), () => Envir.Edit.ConquestInfoList,
+                () =>
+                {
+                    var c = new ConquestInfo { Index = ++Envir.Edit.ConquestIndex, Location = new Point(0, 0), Size = 10, Name = "新攻城", MapIndex = 1, PalaceIndex = 2 };
+                    Envir.Edit.ConquestInfoList.Add(c);
+                    return c;
+                },
+                new[] { "Index", "Name", "MapIndex", "PalaceIndex", "Type", "Game", "StartHour" }),
             new("gameshop", "商城", typeof(GameShopItem), () => Envir.Edit.GameShopList,
                 null, // created with POST /api/db/gameshop?item=<item index>
                 new[] { "GIndex", "ItemIndex", "Category", "GoldPrice", "CreditPrice", "Count", "Stock" }),
@@ -75,6 +82,29 @@ namespace Server.ConsoleHost
             new(typeof(MapInfo), nameof(MapInfo.SafeZones), typeof(SafeZoneInfo), "安全区", owner => new SafeZoneInfo { Info = (MapInfo)owner }),
             new(typeof(MapInfo), nameof(MapInfo.Movements), typeof(MovementInfo), "传送点", _ => new MovementInfo()),
             new(typeof(MapInfo), nameof(MapInfo.MineZones), typeof(MineZone), "矿区", _ => new MineZone()),
+            new(typeof(ConquestInfo), nameof(ConquestInfo.ConquestGuards), typeof(ConquestArcherInfo), "弓箭手", _ => new ConquestArcherInfo()),
+            new(typeof(ConquestInfo), nameof(ConquestInfo.ConquestGates), typeof(ConquestGateInfo), "城门", _ => new ConquestGateInfo()),
+            new(typeof(ConquestInfo), nameof(ConquestInfo.ConquestWalls), typeof(ConquestWallInfo), "城墙", _ => new ConquestWallInfo()),
+            new(typeof(ConquestInfo), nameof(ConquestInfo.ConquestSieges), typeof(ConquestSiegeInfo), "攻城器械", _ => new ConquestSiegeInfo()),
+            new(typeof(ConquestInfo), nameof(ConquestInfo.ConquestFlags), typeof(ConquestFlagInfo), "旗帜", _ => new ConquestFlagInfo()),
+            new(typeof(ConquestInfo), nameof(ConquestInfo.ControlPoints), typeof(ConquestFlagInfo), "控制点", _ => new ConquestFlagInfo()),
+        };
+
+        /// <summary>List&lt;int&gt; fields that can be edited, with the table their values point at.</summary>
+        private static readonly Dictionary<(Type, string), string> IntLists = new()
+        {
+            [(typeof(ConquestInfo), nameof(ConquestInfo.ExtraMaps))] = "maps",
+        };
+
+        /// <summary>Counter used to give new nested entries a unique Index (as the WinForms editor does).</summary>
+        private static readonly Dictionary<(Type, string), string> NestedCounters = new()
+        {
+            [(typeof(ConquestInfo), nameof(ConquestInfo.ConquestGuards))] = nameof(ConquestInfo.GuardIndex),
+            [(typeof(ConquestInfo), nameof(ConquestInfo.ConquestGates))] = nameof(ConquestInfo.GateIndex),
+            [(typeof(ConquestInfo), nameof(ConquestInfo.ConquestWalls))] = nameof(ConquestInfo.WallIndex),
+            [(typeof(ConquestInfo), nameof(ConquestInfo.ConquestSieges))] = nameof(ConquestInfo.SiegeIndex),
+            [(typeof(ConquestInfo), nameof(ConquestInfo.ConquestFlags))] = nameof(ConquestInfo.FlagIndex),
+            [(typeof(ConquestInfo), nameof(ConquestInfo.ControlPoints))] = nameof(ConquestInfo.ControlPointIndex),
         };
 
         private const int MaxNestedItems = 5000;
@@ -203,6 +233,21 @@ namespace Server.ConsoleHost
                         if (!fields.TryGetValue(name, out var field) || IsReadOnly(field))
                             return Results.BadRequest(new { error = $"字段 {name} 不能修改" });
 
+                        if (IntLists.TryGetValue((field.DeclaringType, field.Name), out string refTable))
+                        {
+                            if (json.ValueKind != JsonValueKind.Array) return Results.BadRequest(new { error = $"字段 {name}：需要编号列表" });
+                            var ints = new List<int>();
+                            foreach (var e in json.EnumerateArray())
+                            {
+                                if (!e.TryGetInt32(out int v)) return Results.BadRequest(new { error = $"字段 {name}：需要整数" });
+                                if (refTable == "maps" && !Envir.Edit.MapInfoList.Any(m => m.Index == v))
+                                    return Results.BadRequest(new { error = $"字段 {name}：地图编号 {v} 不存在" });
+                                ints.Add(v);
+                            }
+                            pending.Add((field, ints));
+                            continue;
+                        }
+
                         var nested = FindNested(field);
                         if (nested != null)
                         {
@@ -224,13 +269,13 @@ namespace Server.ConsoleHost
 
                     foreach (var (field, value) in pending)
                     {
-                        if (FindNested(field) != null)
+                        if (FindNested(field) != null || IntLists.ContainsKey((field.DeclaringType, field.Name)))
                         {
                             // Replace contents in place: other objects may hold a reference to the list.
                             var target = (IList)field.GetValue(record);
                             target.Clear();
                             foreach (var item in (IList)value) target.Add(item);
-                            AssignIdentities(target);
+                            AssignIdentities(record, field.Name, target);
                         }
                         else if (field.FieldType == typeof(Stats))
                         {
@@ -280,25 +325,15 @@ namespace Server.ConsoleHost
             // Stop the world, write the edit copy to Server.MirDB, start the world again.
             app.MapPost("/api/db/apply", () =>
             {
-                if (Interlocked.Exchange(ref _applying, 1) == 1)
-                    return Results.Conflict(new { error = "正在应用修改，请稍候" });
-
-                try
+                bool done = WorldControl.TryRestart("保存数据库", () =>
                 {
                     lock (DbLock)
                     {
-                        MessageQueue.Instance.Enqueue("网页管理端：正在保存数据库并重启游戏世界…");
-                        Envir.Main.Stop();
                         Envir.Edit.SaveDB();
                         _dirty = false;
-                        Envir.Main.Start();
                     }
-                    return Results.Ok();
-                }
-                finally
-                {
-                    Interlocked.Exchange(ref _applying, 0);
-                }
+                });
+                return done ? Results.Ok() : Results.Conflict(new { error = "正在重启游戏世界，请稍候" });
             });
 
             // Throw away unapplied edits by reloading the edit copy from Server.MirDB.
@@ -333,7 +368,7 @@ namespace Server.ConsoleHost
 
         private static IEnumerable<FieldInfo> Fields(Type type) =>
             type.GetFields(BindingFlags.Public | BindingFlags.Instance)
-                .Where(f => !f.IsInitOnly && (IsSupported(f.FieldType) || FindNested(f) != null))
+                .Where(f => !f.IsInitOnly && (IsSupported(f.FieldType) || FindNested(f) != null || IntLists.ContainsKey((f.DeclaringType, f.Name))))
                 .Where(f => !NotPersisted.TryGetValue(type, out var hidden) || !hidden.Contains(f.Name))
                 .OrderBy(f => f.MetadataToken);
 
@@ -347,7 +382,8 @@ namespace Server.ConsoleHost
             var edit = Envir.Edit;
             return f.Name switch
             {
-                "MonsterIndex" when value is int m && !edit.MonsterInfoList.Any(x => x.Index == m) => $"怪物编号 {m} 不存在",
+                "MonsterIndex" or "MobIndex" when value is int m && !edit.MonsterInfoList.Any(x => x.Index == m) => $"怪物编号 {m} 不存在",
+                "PalaceIndex" when value is int pal && !edit.MapInfoList.Any(x => x.Index == pal) => $"地图编号 {pal} 不存在",
                 "MapIndex" when value is int map && !edit.MapInfoList.Any(x => x.Index == map) => $"地图编号 {map} 不存在",
                 "ItemIndex" when value is int item && !edit.ItemInfoList.Any(x => x.Index == item) => $"物品编号 {item} 不存在",
                 "NpcIndex" when value is uint npc && !edit.NPCInfoList.Any(x => x.Index == npc) => $"NPC 编号 {npc} 不存在",
@@ -408,12 +444,28 @@ namespace Server.ConsoleHost
             return true;
         }
 
-        /// <summary>Gives new spawn points a unique RespawnIndex (used to persist respawn timers).</summary>
-        private static void AssignIdentities(IList list)
+        /// <summary>
+        /// Gives new nested entries (marked -1) a unique id: RespawnIndex for spawn points (used to persist
+        /// respawn timers), and Index from the owner's counter for siege guards, gates, walls, etc.
+        /// </summary>
+        private static void AssignIdentities(object owner, string field, IList list)
         {
+            NestedCounters.TryGetValue((owner.GetType(), field), out string counterName);
+            var counter = counterName == null ? null : owner.GetType().GetField(counterName);
+
             foreach (var item in list)
+            {
                 if (item is RespawnInfo respawn && respawn.RespawnIndex == -1)
                     respawn.RespawnIndex = ++Envir.Edit.RespawnIndex;
+
+                var indexField = item?.GetType().GetField("Index");
+                if (counter != null && indexField != null && (int)indexField.GetValue(item) == -1)
+                {
+                    int next = (int)counter.GetValue(owner) + 1;
+                    counter.SetValue(owner, next);
+                    indexField.SetValue(item, next);
+                }
+            }
         }
 
         private static bool IsSupported(Type t) =>
@@ -424,7 +476,8 @@ namespace Server.ConsoleHost
 
         private static bool IsReadOnly(FieldInfo f) =>
             f.Name == "Index" || (f.DeclaringType == typeof(RespawnInfo) && f.Name == nameof(RespawnInfo.RespawnIndex)) ||
-            (f.DeclaringType == typeof(GameShopItem) && f.Name is nameof(GameShopItem.GIndex) or nameof(GameShopItem.ItemIndex));
+            (f.DeclaringType == typeof(GameShopItem) && f.Name is nameof(GameShopItem.GIndex) or nameof(GameShopItem.ItemIndex)) ||
+            (f.DeclaringType == typeof(ConquestInfo) && NestedCounters.ContainsValue(f.Name));
 
         private static object DescribeField(FieldInfo f)
         {
@@ -440,6 +493,9 @@ namespace Server.ConsoleHost
                     readOnly = false,
                 };
             }
+
+            if (IntLists.TryGetValue((f.DeclaringType, f.Name), out string refTable))
+                return new { name = f.Name, kind = "intlist", refTable, readOnly = false };
 
             var t = f.FieldType;
             string kind = t == typeof(string) ? "string"
@@ -489,6 +545,7 @@ namespace Server.ConsoleHost
         private static Dictionary<string, object> Values(Type type, object record) =>
             Fields(type).ToDictionary(f => f.Name, f =>
             {
+                if (IntLists.ContainsKey((f.DeclaringType, f.Name))) return ((List<int>)f.GetValue(record)).ToArray();
                 var nested = FindNested(f);
                 if (nested == null) return ToJson(f.GetValue(record));
                 var list = (IList)f.GetValue(record);
@@ -676,18 +733,20 @@ namespace Server.ConsoleHost
                 if (req == null) return Results.BadRequest();
                 if (req.BanReason?.Length > 200) return Results.BadRequest(new { error = "封禁原因不能超过 200 个字符" });
 
-                lock (Envir.AccountLock)
+                // Run on the game thread so the change cannot race with account saving.
+                envir.RunOnGameThread(() =>
                 {
                     if (req.Banned.HasValue) account.Banned = req.Banned.Value;
                     if (req.BanReason != null) account.BanReason = req.BanReason;
                     if (req.ExpiryDate.HasValue) account.ExpiryDate = req.ExpiryDate.Value;
                     if (req.AdminAccount.HasValue) account.AdminAccount = req.AdminAccount.Value;
                     if (req.RequirePasswordChange.HasValue) account.RequirePasswordChange = req.RequirePasswordChange.Value;
-                }
 
-                // A ban should take effect immediately, not on the next login.
-                if (req.Banned == true && account.ExpiryDate > envir.Now)
-                    account.Connection?.SendDisconnect(4);
+                    // A ban should take effect immediately, not on the next login.
+                    if (req.Banned == true && account.ExpiryDate > envir.Now)
+                        account.Connection?.SendDisconnect(4);
+                    return true;
+                });
 
                 return Results.Ok(AccountSummary(account));
             });
@@ -701,12 +760,13 @@ namespace Server.ConsoleHost
                 if (password.Length < Globals.MinPasswordLength || password.Length > Globals.MaxPasswordLength)
                     return Results.BadRequest(new { error = $"密码长度需在 {Globals.MinPasswordLength}-{Globals.MaxPasswordLength} 位之间" });
 
-                lock (Envir.AccountLock)
+                Envir.Main.RunOnGameThread(() =>
                 {
                     account.Password = password; // setter generates a new salt and stores the hash
                     account.WrongPasswordCount = 0;
                     if (req.RequireChange.HasValue) account.RequirePasswordChange = req.RequireChange.Value;
-                }
+                    return true;
+                });
 
                 MessageQueue.Instance.Enqueue($"网页管理端：已重置账号 {account.AccountID} 的密码");
                 return Results.Ok();

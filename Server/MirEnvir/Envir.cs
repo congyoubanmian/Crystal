@@ -2196,6 +2196,10 @@ namespace Server.MirEnvir
                     MessageQueue.Enqueue(GameLanguage.ServerTextMap.GetLocalization((ServerTextKeys.InnerWorkloopErrorLine), line, ex));
                 }
 
+                // Stop() may have run before this loop created its HttpServer; stop it here as well.
+                http?.Stop();
+                http = null;
+
                 StopNetwork();
                 StopEnvir();
                 SaveAccounts();
@@ -2306,8 +2310,41 @@ namespace Server.MirEnvir
             Broadcast(new S.TimeOfDay { Lights = Lights });
         }
 
+        private readonly ConcurrentQueue<Action> _pendingActions = new ConcurrentQueue<Action>();
+
+        /// <summary>
+        /// Runs <paramref name="action"/> on the game thread during the next tick and waits for it.
+        /// Use this for changes to live data (characters, accounts, players) from other threads,
+        /// so they do not race with the game loop or with account saving.
+        /// Runs inline if the world is not running.
+        /// </summary>
+        public T RunOnGameThread<T>(Func<T> action, int timeoutMs = 10000)
+        {
+            if (!Running || Thread.CurrentThread == _thread) return action();
+
+            var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _pendingActions.Enqueue(() =>
+            {
+                try { tcs.SetResult(action()); }
+                catch (Exception ex) { tcs.SetException(ex); }
+            });
+
+            if (!tcs.Task.Wait(timeoutMs))
+                throw new TimeoutException("The game loop did not run the action in time.");
+
+            return tcs.Task.Result;
+        }
+
+        private void ProcessPendingActions()
+        {
+            while (_pendingActions.TryDequeue(out var action))
+                action();
+        }
+
         public void Process()
         {
+            ProcessPendingActions();
+
             if (Now.Day != dailyTime)
             {
                 dailyTime = Now.Day;
@@ -3285,7 +3322,10 @@ namespace Server.MirEnvir
                 }
             }
 
+            // Clear the field: a second Stop() before the next run creates its HttpServer would
+            // otherwise stop the old, already disposed instance again and throw.
             http?.Stop();
+            http = null;
 
             while (_thread != null)
                 Thread.Sleep(1);

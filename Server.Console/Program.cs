@@ -50,6 +50,9 @@ namespace Server.ConsoleHost
                 Console.WriteLine("Stopping server, saving data...");
                 adminWeb?.StopAsync().GetAwaiter().GetResult();
                 Envir.Main.Stop();
+                // Config files edited in the web panel but not applied yet: read them first so
+                // Settings.Save() writes the edited values instead of the stale in-memory ones.
+                if (WorldControl.ConfigsChangedOnDisk) Settings.ReloadFromDisk();
                 Settings.Save();
                 FlushLogs();
                 Console.WriteLine("Server stopped.");

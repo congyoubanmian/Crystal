@@ -20,8 +20,13 @@ namespace Server.Library.Utils
             _thread.Start(tokenSource.Token);
         }
 
+        private int _stopped;
+
         public new void Stop()
         {
+            // Can be called from Envir.Stop() and from the work loop shutting down; only stop once.
+            if (Interlocked.Exchange(ref _stopped, 1) == 1) return;
+
             base.Stop();
             
             tokenSource.Cancel();

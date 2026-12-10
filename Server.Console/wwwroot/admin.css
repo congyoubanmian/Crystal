@@ -82,3 +82,8 @@ button:disabled { opacity:.5; cursor:default; }
 .issue.error { border-color:var(--danger); color:#e08b88; }
 .issue.warning { border-color:var(--accent); color:#d9bf8a; }
 .issue:hover { background:#262a31; }
+/* Editor panes scroll as a whole; children keep their natural height. */
+.editPane > * { flex-shrink: 0; }
+.fileEditor > #fileText { flex-shrink: 1; }
+.inline { display:flex; gap:4px; align-items:center; flex-wrap:nowrap; white-space:nowrap; }
+.inline input { width:70px; min-width:0; flex:0 0 auto; }
