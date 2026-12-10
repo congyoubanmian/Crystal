@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crystal 服务端管理</title>
+<style>
+  :root { --bg:#14161a; --panel:#1e2127; --line:#2e323a; --text:#d8dce3; --muted:#8a919c; --accent:#d4a24c; --danger:#c0504d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:12px; padding:12px 20px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; color:var(--accent); }
+  header .spacer { flex:1; }
+  main { padding:16px 20px; display:grid; gap:16px; grid-template-columns: 1fr 1fr; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:12px 14px; min-width:0; }
+  section h2 { font-size:14px; margin:0 0 10px; color:var(--muted); font-weight:600; }
+  .wide { grid-column: 1 / -1; }
+  .stats { display:grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap:10px; }
+  .stat { background:var(--bg); border-radius:4px; padding:8px 10px; }
+  .stat .k { color:var(--muted); font-size:12px; }
+  .stat .v { font-size:18px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:5px 6px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--muted); font-weight:500; }
+  input, select, button { font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:4px; padding:5px 9px; }
+  button { cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.danger:hover { border-color:var(--danger); color:var(--danger); }
+  .row { display:flex; gap:8px; }
+  .row input { flex:1; }
+  #logs { height:320px; overflow:auto; background:var(--bg); padding:8px; border-radius:4px; font:12px/1.5 ui-monospace, Consolas, monospace; white-space:pre-wrap; }
+  .chat { color:#7fb3d5; } .debug { color:var(--muted); }
+  #login { max-width:360px; margin:80px auto; }
+  .hidden { display:none !important; }
+  .msg { color:var(--muted); font-size:12px; margin-top:6px; min-height:18px; }
+</style>
+</head>
+<body>
+
+<section id="login">
+  <h2>输入管理令牌</h2>
+  <div class="row">
+    <input id="token" type="password" placeholder="Admin Token" autocomplete="current-password">
+    <button id="loginBtn">登录</button>
+  </div>
+  <div class="msg" id="loginMsg">令牌在 appsettings.json 的 Admin:Token 中配置，未配置时启动日志会打印一个临时令牌。</div>
+</section>
+
+<div id="app" class="hidden">
+  <header>
+    <h1>Crystal 服务端管理</h1>
+    <span id="runState" class="stat-inline"></span>
+    <span class="spacer"></span>
+    <button id="clearIpBtn">清除封禁 IP</button>
+    <button id="rebootBtn" class="danger">重启游戏世界</button>
+    <button id="logoutBtn">退出</button>
+  </header>
+  <main>
+    <section class="wide">
+      <h2>运行状态</h2>
+      <div class="stats" id="stats"></div>
+    </section>
+
+    <section>
+      <h2>在线玩家 <span id="playerCount"></span></h2>
+      <div style="overflow:auto; max-height:360px">
+        <table>
+          <thead><tr><th>编号</th><th>角色名</th><th>等级</th><th>职业</th><th>性别</th><th>地图</th><th></th></tr></thead>
+          <tbody id="players"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>全服公告</h2>
+      <div class="row">
+        <input id="broadcastText" maxlength="200" placeholder="输入公告内容">
+        <button id="broadcastBtn">发送</button>
+      </div>
+      <div class="msg" id="broadcastMsg"></div>
+    </section>
+
+    <section class="wide">
+      <h2>日志
+        <select id="logFilter" style="margin-left:8px">
+          <option value="all">全部</option>
+          <option value="server">服务器</option>
+          <option value="chat">聊天</option>
+          <option value="debug">调试</option>
+        </select>
+      </h2>
+      <div id="logs"></div>
+    </section>
+  </main>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let token = sessionStorage.getItem('adminToken') || '';
+  let lastLogId = 0;
+  let timer = null;
+  const logLines = [];
+  const CLASS_NAMES = { Warrior: '战士', Wizard: '法师', Taoist: '道士', Assassin: '刺客', Archer: '弓箭手' };
+  const GENDER_NAMES = { Male: '男', Female: '女' };
+
+  async function api(path, options = {}) {
+    const res = await fetch(path, {
+      ...options,
+      headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json', ...(options.headers || {}) },
+    });
+    if (res.status === 401) { logout('令牌无效'); throw new Error('unauthorized'); }
+    if (!res.ok) {
+      let detail = res.statusText;
+      try { detail = (await res.json()).error || detail; } catch {}
+      throw new Error(detail);
+    }
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  }
+
+  function el(tag, text, cls) {
+    const e = document.createElement(tag);
+    if (text !== undefined) e.textContent = text;
+    if (cls) e.className = cls;
+    return e;
+  }
+
+  function formatUptime(s) {
+    const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+    return `${d}天 ${h}时 ${m}分`;
+  }
+
+  async function refreshStatus() {
+    const s = await api('/api/status');
+    $('runState').textContent = s.running ? '● 运行中' : '○ 已停止';
+    $('runState').style.color = s.running ? '#6bbf59' : '#c0504d';
+    const items = [
+      ['在线玩家', s.players], ['怪物数量', s.monsters], ['连接数', s.connections],
+      ['封禁 IP', s.blockedIPs], ['运行时长', formatUptime(s.uptimeSeconds)],
+      ['循环次数/秒', `${s.loopTotal} / ${s.loopReal}`],
+      ['周期延迟(ms)', [s.cycleDelay, ...s.mobThreadDelays].join(' | ')], ['语言', s.language],
+    ];
+    const box = $('stats');
+    box.replaceChildren(...items.map(([k, v]) => {
+      const d = el('div', undefined, 'stat');
+      d.append(el('div', k, 'k'), el('div', String(v), 'v'));
+      return d;
+    }));
+  }
+
+  async function refreshPlayers() {
+    const list = await api('/api/players');
+    $('playerCount').textContent = `(${list.length})`;
+    $('players').replaceChildren(...list.map(p => {
+      const tr = el('tr');
+      [p.index, p.name, p.level, CLASS_NAMES[p.playerClass] || p.playerClass, GENDER_NAMES[p.gender] || p.gender, p.map].forEach(v => tr.append(el('td', String(v))));
+      const btn = el('button', '踢下线', 'danger');
+      btn.onclick = async () => {
+        if (!confirm(`确定将 ${p.name} 踢下线？`)) return;
+        await api(`/api/players/${p.index}/kick`, { method: 'POST' });
+        refreshPlayers();
+      };
+      const td = el('td'); td.append(btn); tr.append(td);
+      return tr;
+    }));
+  }
+
+  function renderLogs() {
+    const filter = $('logFilter').value;
+    const box = $('logs');
+    const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 5;
+    box.replaceChildren(...logLines
+      .filter(l => filter === 'all' || l.channel === filter)
+      .map(l => el('div', l.text, l.channel)));
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  }
+
+  async function refreshLogs() {
+    const lines = await api('/api/logs?after=' + lastLogId);
+    if (!lines.length) return;
+    lastLogId = lines[lines.length - 1].id;
+    logLines.push(...lines);
+    if (logLines.length > 1000) logLines.splice(0, logLines.length - 1000);
+    renderLogs();
+  }
+
+  async function tick() {
+    try { await Promise.all([refreshStatus(), refreshPlayers(), refreshLogs()]); }
+    catch (e) { if (e.message !== 'unauthorized') console.error(e); }
+  }
+
+  function login() {
+    token = $('token').value.trim() || token;
+    api('/api/status').then(() => {
+      sessionStorage.setItem('adminToken', token);
+      $('login').classList.add('hidden');
+      $('app').classList.remove('hidden');
+      tick();
+      timer = setInterval(tick, 2000);
+    }).catch(() => {});
+  }
+
+  function logout(reason) {
+    clearInterval(timer);
+    sessionStorage.removeItem('adminToken');
+    token = '';
+    $('app').classList.add('hidden');
+    $('login').classList.remove('hidden');
+    $('loginMsg').textContent = reason || '已退出';
+  }
+
+  $('loginBtn').onclick = login;
+  $('token').onkeydown = e => { if (e.key === 'Enter') login(); };
+  $('logoutBtn').onclick = () => logout();
+  $('logFilter').onchange = renderLogs;
+
+  $('broadcastBtn').onclick = async () => {
+    const text = $('broadcastText').value.trim();
+    if (!text) return;
+    try {
+      await api('/api/broadcast', { method: 'POST', body: JSON.stringify({ message: text }) });
+      $('broadcastText').value = '';
+      $('broadcastMsg').textContent = '已发送';
+    } catch (e) { $('broadcastMsg').textContent = '发送失败：' + e.message; }
+  };
+
+  $('rebootBtn').onclick = async () => {
+    if (!confirm('重启会断开所有玩家并重新加载游戏世界，确定吗？')) return;
+    await api('/api/reboot', { method: 'POST' });
+  };
+
+  $('clearIpBtn').onclick = async () => {
+    await api('/api/ipblocks/clear', { method: 'POST' });
+    refreshStatus();
+  };
+
+  if (token) login();
+})();
+</script>
+</body>
+</html>

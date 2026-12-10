@@ -1,0 +1,90 @@
+# Crystal 服务端 Linux 控制台版（Server.Console）
+
+`Server.Console` 是不依赖 WinForms 的服务端启动程序，可以在 Linux（也可以在 Windows）上运行。
+游戏逻辑仍然是 `Server/`（Server.Library），这里只负责启动、停止、输出日志，并提供一个网页管理面板。
+
+本目录的原创代码属于服务端组件，按仓库 [LICENSE](../LICENSE) 的划分采用 GPL-3.0-only。
+
+## 环境要求
+
+- .NET 8 SDK（编译）或 .NET 8 + ASP.NET Core 8 运行时（只运行）
+- 一套游戏数据库：`Server.MirDB`、`Configs/`、`Envir/`、`Maps/`
+
+## 中文数据库
+
+[Crystal.Database](https://github.com/Suprcode/Crystal.Database) 里的 `cjlaaa` 是中文数据库，
+物品、怪物、地图名和 NPC 对话都是中文（1139 个脚本文件中 868 个含中文）。
+它的数据库版本是 105，服务端启动时会自动升级到当前版本 117。
+
+```bash
+git clone --depth 1 --filter=blob:none --no-checkout https://github.com/Suprcode/Crystal.Database.git
+cd Crystal.Database && git sparse-checkout set cjlaaa && git checkout
+```
+
+`Jev` 数据库更新、内容更多，但都是英文，没有中文翻译。
+
+## 安装（systemd）
+
+```bash
+sudo ./Server.Console/deploy/install.sh /path/to/Crystal.Database/cjlaaa
+sudo nano /opt/crystal/appsettings.json     # 设置 Admin:Token
+sudo nano /opt/crystal/Configs/Setup.ini    # 修改 GMPassword 等
+sudo systemctl start crystal-server
+journalctl -u crystal-server -f             # 查看日志
+```
+
+脚本会把程序发布到 `/opt/crystal`，并把 `Setup.ini` 的 `IPAddress` 改成 `0.0.0.0`、设置 `Language=Chinese`。
+防火墙需要放行游戏端口 7000/TCP。
+
+手动运行：
+
+```bash
+dotnet publish Server.Console -c Release -o /opt/crystal
+cd /opt/crystal && dotnet Server.Console.dll
+```
+
+`Ctrl+C` 或 `systemctl stop` 会先停止游戏世界并保存账号、行会、商店数据，再退出。
+
+## 配置
+
+| 位置 | 项 | 说明 |
+|---|---|---|
+| `Configs/Setup.ini` `[General]` | `Language=Chinese` | 服务端提示语言，读取 `Localization/Chinese.json` |
+| `Configs/Setup.ini` `[General]` | `Multithreaded`、`ThreadLimit` | 怪物 AI 线程数，见下面的资源说明 |
+| `Configs/Setup.ini` `[Network]` | `IPAddress`、`Port` | 监听地址，外网访问要用 `0.0.0.0` |
+| `appsettings.json` `Admin` | `Enabled`、`Url`、`Token` | 网页管理面板；也可用环境变量 `Admin__Token` |
+
+## 网页管理面板
+
+默认监听 `http://127.0.0.1:8090`，只接受本机访问。所有接口都要带 `Authorization: Bearer <Token>`。
+没有配置 Token 时，每次启动会在日志里打印一个随机 Token。
+
+远程使用时不要直接把 `Url` 改成 `0.0.0.0`，推荐 SSH 隧道或带 HTTPS 的反向代理：
+
+```bash
+ssh -L 8090:127.0.0.1:8090 user@your-server   # 然后在本机浏览器打开 http://127.0.0.1:8090
+```
+
+面板功能对应 WinForms 服务端主窗口：运行状态、在线玩家、踢人、全服公告、日志（服务器/聊天/调试）、
+重启游戏世界、清除封禁 IP。数据库编辑器（物品、怪物、地图等）还没有网页版，见 [WEB-MIGRATION.md](WEB-MIGRATION.md)。
+
+## 资源占用（实测）
+
+在 8 核 / 30 GB 的 Linux 机器上，用 `cjlaaa` 数据库（389 张地图、约 6.3 万只怪物）、0 名玩家测得：
+
+| 配置 | 常驻内存 | 空闲 CPU |
+|---|---|---|
+| `Multithreaded=False` | 约 3.2 GB | 约 1 核 |
+| `Multithreaded=True`、`ThreadLimit=2` | 约 3.4 GB | 约 1.6 核 |
+| `Multithreaded=True`、`ThreadLimit=4` | 约 3.5 GB | 约 2.9 核 |
+
+主循环不休眠，没有玩家时也会占满分到的 CPU 核，Windows 版也是这样。
+所以 `ThreadLimit` 不要超过服务器核数减 1。
+
+## Linux 相关改动
+
+- `PathHelper.Resolve`：数据库和脚本里的路径是在 Windows 上写的，用 `\` 分隔，大小写也不统一
+  （例如地图 `D2001` 对应文件 `d2001.map`）。在 Linux 上会先把 `\` 换成 `/`，找不到文件时再按不区分大小写匹配。
+  Windows 上不做任何处理。
+- 语言目录改用 `Path.Combine`，原来的 `@".\Localization\"` 在 Linux 上会变成一个奇怪的目录名。
+- `log4net.config` 用 `/` 作为日志目录分隔符，日志写在 `Logs/` 下。

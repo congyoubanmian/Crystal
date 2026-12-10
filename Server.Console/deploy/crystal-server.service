@@ -1,0 +1,28 @@
+[Unit]
+Description=Crystal Mir2 game server (console host)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=crystal
+Group=crystal
+WorkingDirectory=/opt/crystal
+ExecStart=/usr/bin/dotnet /opt/crystal/Server.Console.dll
+# SIGTERM triggers a graceful stop: the world stops and accounts/guilds/goods are saved.
+KillSignal=SIGTERM
+TimeoutStopSec=120
+Restart=on-failure
+RestartSec=10
+# Set the admin panel token here or in /opt/crystal/appsettings.json.
+# Environment=Admin__Token=change-me-to-a-long-random-string
+Environment=DOTNET_gcServer=1
+LimitNOFILE=65535
+
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+ReadWritePaths=/opt/crystal
+
+[Install]
+WantedBy=multi-user.target

@@ -5406,11 +5406,11 @@ namespace Server.MirEnvir
         {
             for (var i = 0; i < MonsterInfoList.Count; i++)
             {
-                string path = Path.Combine(Settings.DropPath, MonsterInfoList[i].Name + ".txt");
+                string path = PathHelper.Resolve(Path.Combine(Settings.DropPath, MonsterInfoList[i].Name + ".txt"));
 
                 if (!string.IsNullOrEmpty(MonsterInfoList[i].DropPath))
                 {
-                    path = Path.Combine(Settings.DropPath, MonsterInfoList[i].DropPath + ".txt");
+                    path = PathHelper.Resolve(Path.Combine(Settings.DropPath, MonsterInfoList[i].DropPath + ".txt"));
                 }
 
                 MonsterInfoList[i].Drops.Clear();
@@ -5421,20 +5421,20 @@ namespace Server.MirEnvir
             FishingDrops.Clear();
             for (int i = 0; i < 19; i++)
             {
-                var path = Path.Combine(Settings.DropPath, Settings.FishingDropFilename + ".txt");
+                var path = PathHelper.Resolve(Path.Combine(Settings.DropPath, Settings.FishingDropFilename + ".txt"));
                 path = path.Replace("00", i.ToString("D2"));
 
                 DropInfo.Load(FishingDrops, $"Fishing {i}", path, (byte)i, i < 2);
             }
 
             AwakeningDrops.Clear();
-            DropInfo.Load(AwakeningDrops, "Awakening", Path.Combine(Settings.DropPath, Settings.AwakeningDropFilename + ".txt"));
+            DropInfo.Load(AwakeningDrops, "Awakening", PathHelper.Resolve(Path.Combine(Settings.DropPath, Settings.AwakeningDropFilename + ".txt")));
 
             StrongboxDrops.Clear();
-            DropInfo.Load(StrongboxDrops, "StrongBox", Path.Combine(Settings.DropPath, Settings.StrongboxDropFilename + ".txt"));
+            DropInfo.Load(StrongboxDrops, "StrongBox", PathHelper.Resolve(Path.Combine(Settings.DropPath, Settings.StrongboxDropFilename + ".txt")));
 
             BlackstoneDrops.Clear();
-            DropInfo.Load(BlackstoneDrops, "Blackstone", Path.Combine(Settings.DropPath, Settings.BlackstoneDropFilename + ".txt"));
+            DropInfo.Load(BlackstoneDrops, "Blackstone", PathHelper.Resolve(Path.Combine(Settings.DropPath, Settings.BlackstoneDropFilename + ".txt")));
 
             MessageQueue.Enqueue(GameLanguage.ServerTextMap.GetLocalization(ServerTextKeys.DropsLoaded));
         }

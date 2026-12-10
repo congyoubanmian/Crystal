@@ -573,7 +573,7 @@ namespace Server
             if (!Directory.Exists(MinimapsPath))
                 Directory.CreateDirectory(MinimapsPath);
 
-            string fileName = Path.Combine(Settings.NPCPath, DefaultNPCFilename + ".txt");
+            string fileName = PathHelper.Resolve(Path.Combine(Settings.NPCPath, DefaultNPCFilename + ".txt"));
 
             if (!File.Exists(fileName))
             {
@@ -581,7 +581,7 @@ namespace Server
                 NewFile.Close();
             }
 
-            fileName = Path.Combine(Settings.NPCPath, MonsterNPCFilename + ".txt");
+            fileName = PathHelper.Resolve(Path.Combine(Settings.NPCPath, MonsterNPCFilename + ".txt"));
 
             if (!File.Exists(fileName))
             {
@@ -589,7 +589,7 @@ namespace Server
                 NewFile.Close();
             }
 
-            fileName = Path.Combine(Settings.NPCPath, RobotNPCFilename + ".txt");
+            fileName = PathHelper.Resolve(Path.Combine(Settings.NPCPath, RobotNPCFilename + ".txt"));
 
             if (!File.Exists(fileName))
             {
@@ -618,7 +618,7 @@ namespace Server
             LoadWorldMap();
             LoadHeroSettings();
 
-            string languageDirectory = @".\Localization\";
+            string languageDirectory = Path.Combine(".", "Localization");
             if (!Directory.Exists(languageDirectory))
             {
                 Directory.CreateDirectory(languageDirectory);

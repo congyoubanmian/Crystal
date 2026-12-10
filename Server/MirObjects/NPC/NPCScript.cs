@@ -139,7 +139,7 @@ namespace Server.MirObjects
 
             if (!Directory.Exists(Settings.NPCPath)) return;
 
-            string fileName = Path.Combine(Settings.NPCPath, FileName + ".txt");
+            string fileName = PathHelper.Resolve(Path.Combine(Settings.NPCPath, FileName + ".txt"));
 
             if (File.Exists(fileName))
             {
@@ -312,7 +312,7 @@ namespace Server.MirObjects
 
                 if (split.Length < 2) continue;
 
-                string path = Path.Combine(Settings.EnvirPath, split[1].Substring(1, split[1].Length - 2));
+                string path = PathHelper.Resolve(Path.Combine(Settings.EnvirPath, split[1].Substring(1, split[1].Length - 2)));
 
                 if (!File.Exists(path))
                     MessageQueue.Enqueue(GameLanguage.ServerTextMap.GetLocalization((ServerTextKeys.InsertScriptNotFound), path));
@@ -335,7 +335,7 @@ namespace Server.MirObjects
 
                 string[] split = lines[i].Split(' ');
 
-                string path = Path.Combine(Settings.EnvirPath, split[1].Substring(1, split[1].Length - 2));
+                string path = PathHelper.Resolve(Path.Combine(Settings.EnvirPath, split[1].Substring(1, split[1].Length - 2)));
                 string page = ("[" + split[2] + "]").ToUpper();
 
                 bool start = false, finish = false;

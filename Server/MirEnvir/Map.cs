@@ -433,7 +433,7 @@ namespace Server.MirEnvir
         {
             try
             {
-                string fileName = Path.Combine(Settings.MapPath, Info.FileName + ".map");
+                string fileName = PathHelper.Resolve(Path.Combine(Settings.MapPath, Info.FileName + ".map"));
                 if (File.Exists(fileName))
                 {
                     byte[] fileBytes = File.ReadAllBytes(fileName);
@@ -2573,7 +2573,7 @@ namespace Server.MirEnvir
 
             if (string.IsNullOrEmpty(Info.RoutePath)) return;
 
-            string fileName = Path.Combine(Settings.RoutePath, Info.RoutePath + ".txt");
+            string fileName = PathHelper.Resolve(Path.Combine(Settings.RoutePath, Info.RoutePath + ".txt"));
 
             if (!File.Exists(fileName)) return;
 
