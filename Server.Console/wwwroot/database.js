@@ -25,6 +25,10 @@
     DelayBase: '基础冷却', DelayReduction: '冷却缩减', PowerBase: '基础威力', PowerBonus: '威力加成',
     MPowerBase: '基础魔法威力', MPowerBonus: '魔法威力加成', MultiplierBase: '基础倍率', MultiplierBonus: '倍率加成',
     Range: '范围',
+    MonsterIndex: '怪物', Count: '数量', Spread: '范围', Delay: '刷新间隔(分)', RandomDelay: '随机间隔(分)',
+    Direction: '方向', RoutePath: '巡逻路线', SaveRespawnTime: '保存刷新时间', RespawnTicks: '刷新刻度',
+    Size: '大小', StartPoint: '出生点', Source: '起点', Destination: '终点', NeedMove: '需要移动', ConquestIndex: '攻城编号',
+    Mine: '矿类型', Respawns: '刷怪点', SafeZones: '安全区', Movements: '传送点', MineZones: '矿区',
     Title: '地图名', MiniMap: '小地图', BigMap: '大地图', Music: '音乐', MapDarkLight: '暗度', MineIndex: '矿区编号',
     GTIndex: '行会领地编号', RequiredGroupSize: '需要组队人数', FireWallCount: '火墙上限', NoReconnectMap: '断线回城地图',
     FireDamage: '火焰伤害', LightningDamage: '雷电伤害', WeatherParticles: '天气',
@@ -133,6 +137,73 @@
     return wrap;
   }
 
+  // ---- index fields: show the referenced record's name next to the number
+  const REFS = { MonsterIndex: 'monsters', MapIndex: 'maps', ItemIndex: 'items', NpcIndex: 'npcs' };
+  const nameCache = {};
+  async function names(type) {
+    if (!nameCache[type]) nameCache[type] = api(`/api/db/${type}/names`).then(list => new Map(list.map(x => [x.key, x.name])));
+    return nameCache[type];
+  }
+  function withRefHint(f, control) {
+    const type = REFS[f.name];
+    if (!type) return control;
+    const wrap = el('div', undefined, 'ref');
+    const hint = el('span', '', 'refName');
+    const update = async () => {
+      const m = await names(type);
+      const n = m.get(Number(control.value));
+      hint.textContent = n ?? '不存在';
+      hint.classList.toggle('bad', n === undefined);
+    };
+    control.addEventListener('input', update);
+    update();
+    wrap.append(control, hint);
+    wrap.read = control.read;
+    return wrap;
+  }
+
+  // ---- nested lists (map respawns, safe zones, movements, mine zones)
+  function listEditor(f, rows) {
+    const wrap = el('div', undefined, 'listEditor');
+    const visible = f.itemFields.filter(x => !x.readOnly);
+    const table = el('table');
+    const head = el('tr');
+    head.append(el('th', '#'));
+    visible.forEach(x => head.append(el('th', label(x.name))));
+    head.append(el('th'));
+    table.append(head);
+    const body = el('tbody');
+    table.append(body);
+
+    const addRow = (row = {}) => {
+      const tr = el('tr');
+      tr.append(el('td', String(body.children.length + 1), 'muted'));
+      const cells = visible.map(x => {
+        const control = input(x, row[x.name] ?? (x.kind === 'string' ? '' : x.kind === 'bool' ? false : x.kind === 'point' ? { x: 0, y: 0 } : x.kind === 'enum' ? x.enumValues[0].name : 0));
+        const td = el('td'); td.append(control); tr.append(td);
+        return [x.name, control];
+      });
+      const del = el('button', '删除', 'danger');
+      del.onclick = () => { tr.remove(); renumber(); };
+      const td = el('td'); td.append(del); tr.append(td);
+      // Same key order as the server sends, so unchanged lists compare equal.
+      const controls = Object.fromEntries(cells);
+      tr.read = () => Object.fromEntries(f.itemFields.map(x => [x.name, x.readOnly ? row[x.name] : controls[x.name].read()]));
+      body.append(tr);
+    };
+    const renumber = () => [...body.children].forEach((tr, i) => tr.firstChild.textContent = String(i + 1));
+
+    (rows || []).forEach(r => addRow(r));
+    const add = el('button', `+ 添加${f.label}`);
+    add.onclick = () => { addRow(); body.lastChild.scrollIntoView({ block: 'nearest' }); };
+    const count = el('span', `共 ${(rows || []).length} 条`, 'muted');
+    const bar = el('div', undefined, 'row'); bar.append(add, count);
+    const scroller = el('div', undefined, 'listScroll'); scroller.append(table);
+    wrap.append(scroller, bar);
+    wrap.read = () => [...body.children].map(tr => tr.read());
+    return wrap;
+  }
+
   function input(f, value) {
     switch (f.kind) {
       case 'bool': {
@@ -162,6 +233,7 @@
         const s = enumSelect(f, value); s.read = () => s.value; return s;
       }
       case 'stats': return statsEditor(f, value);
+      case 'list': return listEditor(f, value);
       case 'point': {
         const p = el('div', undefined, 'pair');
         const x = Object.assign(document.createElement('input'), { type: 'number', value: value?.x ?? 0 });
@@ -177,7 +249,8 @@
       case 'int': case 'float': {
         const n = Object.assign(document.createElement('input'), { type: 'number', value, step: f.kind === 'int' ? 1 : 'any' });
         if (f.range) { n.min = f.range.min; n.max = f.range.max; }
-        n.read = () => Number(n.value); return n;
+        n.read = () => Number(n.value);
+        return withRefHint(f, n);
       }
       default: {
         const long = f.name === 'ToolTip';

@@ -64,3 +64,14 @@ button:disabled { opacity:.5; cursor:default; }
 .badge.bad { border-color:var(--danger); color:var(--danger); }
 .actions { display:flex; gap:8px; align-items:center; margin-top:12px; position:sticky; bottom:-12px; background:var(--panel); padding:10px 0; border-top:1px solid var(--line); }
 .actions .msg { margin-top:0; }
+.ref { display:flex; gap:6px; align-items:center; }
+.ref input { flex:1; min-width:70px; }
+.refName { font-size:12px; color:var(--muted); white-space:nowrap; max-width:140px; overflow:hidden; text-overflow:ellipsis; }
+.refName.bad { color:var(--danger); }
+.muted { color:var(--muted); }
+.listEditor { grid-column: 1 / -1; }
+.listScroll { overflow:auto; max-height:420px; border:1px solid var(--line); border-radius:4px; margin-bottom:6px; }
+.listEditor td { padding:3px 4px; }
+.listEditor input[type=number] { width:80px; }
+.listEditor input[type=text] { width:120px; }
+.listEditor .pair input { width:64px; }

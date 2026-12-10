@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Drawing;
 using System.Globalization;
 using System.Reflection;
@@ -47,6 +48,22 @@ namespace Server.ConsoleHost
                 new[] { "Index", "FileName", "Title", "MiniMap", "Light" }),
         };
 
+        /// <summary>Nested lists that can be edited as a whole (the client sends the full list back).</summary>
+        private sealed record NestedDef(Type Owner, string Field, Type Item, string Label, Func<object, object> Create);
+
+        private static readonly NestedDef[] NestedLists =
+        {
+            new(typeof(MapInfo), nameof(MapInfo.Respawns), typeof(RespawnInfo), "刷怪点", _ => new RespawnInfo()),
+            new(typeof(MapInfo), nameof(MapInfo.SafeZones), typeof(SafeZoneInfo), "安全区", owner => new SafeZoneInfo { Info = (MapInfo)owner }),
+            new(typeof(MapInfo), nameof(MapInfo.Movements), typeof(MovementInfo), "传送点", _ => new MovementInfo()),
+            new(typeof(MapInfo), nameof(MapInfo.MineZones), typeof(MineZone), "矿区", _ => new MineZone()),
+        };
+
+        private const int MaxNestedItems = 5000;
+
+        private static NestedDef FindNested(FieldInfo f) =>
+            NestedLists.FirstOrDefault(n => n.Owner == f.DeclaringType && n.Field == f.Name);
+
         public static void Map(WebApplication app)
         {
             MapDatabase(app);
@@ -74,6 +91,22 @@ namespace Server.ConsoleHost
             });
 
             app.MapGet("/api/db/labels", () => Results.Ok(LoadEnumLabels()));
+
+            // Index -> name, used by the editor to show what an index field (MonsterIndex, MapIndex...) points at.
+            app.MapGet("/api/db/{type}/names", (string type) =>
+            {
+                var table = Find(type);
+                if (table == null) return Results.NotFound();
+                var nameField = table.Type.GetField(table.Type == typeof(MapInfo) ? "Title" : "Name");
+                lock (DbLock)
+                {
+                    return Results.Ok(table.List().Cast<object>().Select((r, i) => new
+                    {
+                        key = Key(r, i),
+                        name = nameField?.GetValue(r) as string,
+                    }).ToArray());
+                }
+            });
 
             app.MapGet("/api/db/{type}/schema", (string type) =>
             {
@@ -150,15 +183,36 @@ namespace Server.ConsoleHost
                         if (!fields.TryGetValue(name, out var field) || IsReadOnly(field))
                             return Results.BadRequest(new { error = $"字段 {name} 不能修改" });
 
+                        var nested = FindNested(field);
+                        if (nested != null)
+                        {
+                            if (!TryConvertList(nested, record, (IList)field.GetValue(record), json, out IList list, out string listError))
+                                return Results.BadRequest(new { error = $"{nested.Label}：{listError}" });
+                            pending.Add((field, list));
+                            continue;
+                        }
+
                         if (!TryConvert(field.FieldType, json, out object value, out string error))
                             return Results.BadRequest(new { error = $"字段 {name}：{error}" });
+
+                        string refError = CheckReference(field, value, new HashSet<object> { field.GetValue(record) });
+                        if (refError != null)
+                            return Results.BadRequest(new { error = $"字段 {name}：{refError}" });
 
                         pending.Add((field, value));
                     }
 
                     foreach (var (field, value) in pending)
                     {
-                        if (field.FieldType == typeof(Stats))
+                        if (FindNested(field) != null)
+                        {
+                            // Replace contents in place: other objects may hold a reference to the list.
+                            var target = (IList)field.GetValue(record);
+                            target.Clear();
+                            foreach (var item in (IList)value) target.Add(item);
+                            AssignIdentities(target);
+                        }
+                        else if (field.FieldType == typeof(Stats))
                         {
                             var stats = (Stats)field.GetValue(record) ?? new Stats();
                             stats.Clear();
@@ -245,8 +299,87 @@ namespace Server.ConsoleHost
 
         private static IEnumerable<FieldInfo> Fields(Type type) =>
             type.GetFields(BindingFlags.Public | BindingFlags.Instance)
-                .Where(f => !f.IsInitOnly && IsSupported(f.FieldType))
+                .Where(f => !f.IsInitOnly && (IsSupported(f.FieldType) || FindNested(f) != null))
                 .OrderBy(f => f.MetadataToken);
+
+        /// <summary>
+        /// Checks that index fields point at existing records. Values already present in the old data are
+        /// accepted so that stale references in an existing database do not block unrelated edits.
+        /// </summary>
+        private static string CheckReference(FieldInfo f, object value, ISet<object> alreadyPresent)
+        {
+            if (alreadyPresent != null && alreadyPresent.Contains(value)) return null;
+            var edit = Envir.Edit;
+            return f.Name switch
+            {
+                "MonsterIndex" when value is int m && !edit.MonsterInfoList.Any(x => x.Index == m) => $"怪物编号 {m} 不存在",
+                "MapIndex" when value is int map && !edit.MapInfoList.Any(x => x.Index == map) => $"地图编号 {map} 不存在",
+                "ItemIndex" when value is int item && !edit.ItemInfoList.Any(x => x.Index == item) => $"物品编号 {item} 不存在",
+                "NpcIndex" when value is uint npc && !edit.NPCInfoList.Any(x => x.Index == npc) => $"NPC 编号 {npc} 不存在",
+                _ => null,
+            };
+        }
+
+        private static bool TryConvertList(NestedDef def, object owner, IList oldList, JsonElement json,
+            out IList result, out string error)
+        {
+            result = null;
+            error = null;
+            if (json.ValueKind != JsonValueKind.Array) { error = "需要列表"; return false; }
+            if (json.GetArrayLength() > MaxNestedItems) { error = $"最多 {MaxNestedItems} 条"; return false; }
+
+            var itemFields = Fields(def.Item).ToArray();
+            var oldValues = itemFields.ToDictionary(f => f.Name,
+                f => (ISet<object>)new HashSet<object>(oldList.Cast<object>().Select(f.GetValue)));
+            var list = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(def.Item));
+
+            int row = 0;
+            foreach (var element in json.EnumerateArray())
+            {
+                row++;
+                if (element.ValueKind != JsonValueKind.Object) { error = $"第 {row} 行格式不正确"; return false; }
+
+                var item = def.Create(owner);
+                foreach (var f in itemFields)
+                {
+                    if (!element.TryGetProperty(f.Name, out var prop))
+                    {
+                        if (IsReadOnly(f)) f.SetValue(item, -1); // new entry
+                        continue;
+                    }
+
+                    if (IsReadOnly(f))
+                    {
+                        // Identity fields (RespawnIndex) are kept for existing entries, including legacy 0.
+                        // Rows without the field, or with an unknown/duplicated id, are new entries (-1 marker).
+                        bool keep = prop.TryGetInt32(out int id) &&
+                                    (id == 0 || (oldValues[f.Name].Contains(id) && !list.Cast<object>().Any(x => Equals(f.GetValue(x), id))));
+                        f.SetValue(item, keep ? id : -1);
+                        continue;
+                    }
+
+                    if (!TryConvert(f.FieldType, prop, out object value, out string fieldError))
+                    { error = $"第 {row} 行 {f.Name}：{fieldError}"; return false; }
+
+                    string refError = CheckReference(f, value, oldValues[f.Name]);
+                    if (refError != null) { error = $"第 {row} 行：{refError}"; return false; }
+
+                    f.SetValue(item, value);
+                }
+                list.Add(item);
+            }
+
+            result = list;
+            return true;
+        }
+
+        /// <summary>Gives new spawn points a unique RespawnIndex (used to persist respawn timers).</summary>
+        private static void AssignIdentities(IList list)
+        {
+            foreach (var item in list)
+                if (item is RespawnInfo respawn && respawn.RespawnIndex == -1)
+                    respawn.RespawnIndex = ++Envir.Edit.RespawnIndex;
+        }
 
         private static bool IsSupported(Type t) =>
             t == typeof(string) || t == typeof(bool) || t.IsEnum || t == typeof(Stats) || t == typeof(Point) ||
@@ -254,10 +387,24 @@ namespace Server.ConsoleHost
             t == typeof(ushort) || t == typeof(int) || t == typeof(uint) || t == typeof(long) ||
             t == typeof(ulong) || t == typeof(float) || t == typeof(double);
 
-        private static bool IsReadOnly(FieldInfo f) => f.Name == "Index";
+        private static bool IsReadOnly(FieldInfo f) =>
+            f.Name == "Index" || (f.DeclaringType == typeof(RespawnInfo) && f.Name == nameof(RespawnInfo.RespawnIndex));
 
         private static object DescribeField(FieldInfo f)
         {
+            var nested = FindNested(f);
+            if (nested != null)
+            {
+                return new
+                {
+                    name = f.Name,
+                    kind = "list",
+                    label = nested.Label,
+                    itemFields = Fields(nested.Item).Select(DescribeField).ToArray(),
+                    readOnly = false,
+                };
+            }
+
             var t = f.FieldType;
             string kind = t == typeof(string) ? "string"
                 : t == typeof(bool) ? "bool"
@@ -304,7 +451,13 @@ namespace Server.ConsoleHost
                 .ToArray();
 
         private static Dictionary<string, object> Values(Type type, object record) =>
-            Fields(type).ToDictionary(f => f.Name, f => ToJson(f.GetValue(record)));
+            Fields(type).ToDictionary(f => f.Name, f =>
+            {
+                var nested = FindNested(f);
+                if (nested == null) return ToJson(f.GetValue(record));
+                var list = (IList)f.GetValue(record);
+                return list == null ? Array.Empty<object>() : list.Cast<object>().Select(i => (object)Values(nested.Item, i)).ToArray();
+            });
 
         private static object ToJson(object value) => value switch
         {
