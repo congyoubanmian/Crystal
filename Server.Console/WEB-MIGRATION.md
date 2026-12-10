@@ -6,7 +6,7 @@
 |---|---|---|---|---|
 | 服务端主窗口（`Server.MirForms/SMain`） | 约 670 行 | WinForms | 内置在 Server.Console 的网页管理面板 | **已完成** |
 | 服务端数据库编辑器（`Server.MirForms` 中约 40 个窗口） | 约 4.8 万行（含 Designer） | WinForms | 网页 CRUD 后台，复用 `Server.Library` 的数据类 | **已完成** |
-| 游戏客户端（`Client/`） | 约 7.3 万行 | SlimDX/Direct3D 9、WinForms、NAudio、WebView2 | 重写渲染、输入和音频层，再加一个 WebSocket 网关 | 未开始 |
+| 游戏客户端（`Client/`） | 约 7.3 万行 | SlimDX/Direct3D 9、WinForms、NAudio、WebView2 | 重写渲染、输入和音频层，再加一个 WebSocket 网关 | **第一阶段完成**：网关、协议、登录/选角、走路、攻击、聊天（占位画面） |
 | 素材编辑器（`LibraryEditor`）、素材查看器（`LibraryViewer`） | 约 5600 行 / 1150 行 | WinForms、System.Drawing、Squish (DXT) | 先做网页查看器，再做导入导出 | 未开始 |
 | 更新管理工具（`AutoPatcherAdmin`、`AutoPatcherAdminV2`） | 约 1500 行 / 4100 行 | WinForms、WinSCP | 只服务于 Windows 客户端；改成网页客户端后不再需要 | 不建议做 |
 
@@ -65,12 +65,15 @@ WinForms 服务端除了主窗口，还有物品、怪物、NPC、地图、任�
 工作量估计：一名熟悉传奇客户端的开发者，做到能登录、走路、打怪、聊天，大约需要 2–3 个月；
 功能完整（行会、交易、商城、英雄、所有技能特效等）要 6 个月以上。
 
-建议分阶段做：
-1. 服务端 WebSocket 入口 + 素材转换工具
-2. 登录、选角，进入地图后能显示地图和角色
-3. 移动、普通攻击、怪物、聊天
-4. 背包、装备、NPC 对话、商店
-5. 技能、组队、行会、交易等其余功能
+分阶段进度：
+1. **已完成**：WebSocket 网关（`GameWeb.cs`，带真实 IP 登记）、浏览器协议层（`wwwroot-game/proto.js`，
+   包编号由服务端从共享枚举生成，不写死）、注册/登录/选角/创建/删除、进入游戏、走路/跑步（客户端预测，服务端纠正）、
+   攻击、拾取、聊天、HP/MP/经验、附近对象。画面是占位图形。用 Node 脚本对真实服务端做了端到端测试。
+2. **需要你提供素材**：桌面客户端的 `Data/` 目录（`.lib` 文件）。之后写跨平台的 `.lib` → PNG 图集转换工具，
+   画出真实地图（`Map/` 素材库）、角色、怪物、NPC 和动画。动画帧的对应关系在 `Client/MirObjects/Frames.cs`，要逐个移植。
+3. 背包、装备、NPC 对话、商店
+4. 技能和特效、组队、行会、交易、邮件、拍卖等其余功能
+5. 声音（Web Audio）
 
 ## 4. 素材工具
 

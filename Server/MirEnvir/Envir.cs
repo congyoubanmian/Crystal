@@ -3611,7 +3611,7 @@ namespace Server.MirEnvir
                 var tempTcpClient = _listener.EndAcceptTcpClient(result);
 
                 bool connected = false;
-                var ipAddress = tempTcpClient.Client.RemoteEndPoint.ToString().Split(':')[0];
+                var ipAddress = ProxiedConnections.ResolveAddress(tempTcpClient.Client.RemoteEndPoint);
 
                 if (!IPBlocks.TryGetValue(ipAddress, out DateTime banDate) || banDate < Now)
                 {

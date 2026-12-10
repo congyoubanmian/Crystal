@@ -78,7 +78,7 @@ namespace Server.MirNetwork
         public MirConnection(int sessionID, TcpClient client)
         {
             SessionID = sessionID;
-            IPAddress = client.Client.RemoteEndPoint.ToString().Split(':')[0];
+            IPAddress = ProxiedConnections.ResolveAddress(client.Client.RemoteEndPoint);
 
             Envir.UpdateIPBlock(IPAddress, TimeSpan.FromSeconds(Settings.IPBlockSeconds));
 

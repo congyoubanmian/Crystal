@@ -119,6 +119,25 @@ ssh -L 8090:127.0.0.1:8090 user@your-server   # 然后在本机浏览器打开 h
   任务和 NPC 的关联在任务的 `NpcIndex` 字段里。
   掉落、任务、商城、行会、攻城等编辑器也还没有网页版，见 [WEB-MIGRATION.md](WEB-MIGRATION.md)。
 
+## 网页游戏客户端（第一阶段）
+
+`Server.Console` 同时启动一个面向玩家的网页服务，默认 `http://127.0.0.1:8091`（`appsettings.json` 的 `Game` 段）：
+
+- `/`：网页客户端。可以注册账号、登录、创建/删除角色、进入游戏，用键盘或鼠标走路、跑步，攻击、拾取，聊天，
+  显示 HP/MP/经验和附近的玩家、怪物、NPC。
+- `/ws`：WebSocket 网关。每个浏览器连接在服务端内部转成一个到游戏端口的 TCP 连接，协议和桌面客户端完全一样，
+  所以服务端游戏逻辑不用改。玩家的真实 IP 会登记给服务端（`ProxiedConnections`），`MaxIP` 和封 IP 按玩家生效，
+  不会因为都来自 127.0.0.1 而互相影响。
+- 桌面客户端和网页客户端可以同时在线，互相看得见。
+
+**画面目前是占位图形**：地图只画可走/墙格子，角色、怪物、NPC 是带名字的圆点。真实画面需要桌面客户端
+`Data/` 目录里的 `.lib` 素材，这些素材不在仓库里（版权属于原游戏），需要你提供后再做转换和渲染，见
+[WEB-MIGRATION.md](WEB-MIGRATION.md)。
+
+对外开放时，把 `Game:Url` 留在 127.0.0.1，用 nginx/Caddy 做 HTTPS 反向代理（WebSocket 需要转发 `Upgrade` 头），
+并把 `Game:TrustForwardedHeaders` 设为 `true`，服务端才会从 `X-Forwarded-For` 取玩家 IP。
+不要在没有反向代理时打开这个选项，否则玩家可以伪造 IP。
+
 ## 资源占用（实测）
 
 在 8 核 / 30 GB 的 Linux 机器上，用 `cjlaaa` 数据库（389 张地图、约 6.3 万只怪物）、0 名玩家测得：

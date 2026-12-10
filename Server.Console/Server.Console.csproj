@@ -42,6 +42,7 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="wwwroot-game\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

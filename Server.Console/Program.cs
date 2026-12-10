@@ -44,10 +44,12 @@ namespace Server.ConsoleHost
                 Console.WriteLine($"Server started on {Settings.IPAddress}:{Settings.Port}. Press Ctrl+C to stop.");
 
                 var adminWeb = AdminWeb.Start(args);
+                var gameWeb = GameWeb.Start(args);
 
                 ShutdownRequested.Wait();
 
                 Console.WriteLine("Stopping server, saving data...");
+                gameWeb?.StopAsync().GetAwaiter().GetResult();
                 adminWeb?.StopAsync().GetAwaiter().GetResult();
                 Envir.Main.Stop();
                 // Config files edited in the web panel but not applied yet: read them first so
