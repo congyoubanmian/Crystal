@@ -66,6 +66,7 @@ namespace Server.ConsoleHost
 
             MapApi(app);
             DbAdminApi.Map(app);
+            FileAdminApi.Map(app);
 
             app.StartAsync().GetAwaiter().GetResult();
             Console.WriteLine($"Web admin panel listening on {url}");

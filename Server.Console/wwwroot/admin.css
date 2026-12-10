@@ -75,3 +75,10 @@ button:disabled { opacity:.5; cursor:default; }
 .listEditor input[type=number] { width:80px; }
 .listEditor input[type=text] { width:120px; }
 .listEditor .pair input { width:64px; }
+.fileEditor { display:flex; flex-direction:column; }
+#fileText { flex:1; min-height:300px; font:13px/1.55 ui-monospace, Consolas, "Noto Sans Mono CJK SC", monospace; white-space:pre; overflow:auto; tab-size:4; resize:none; }
+#fileIssues { max-height:160px; overflow:auto; font-size:12px; }
+.issue { padding:3px 6px; cursor:pointer; border-left:3px solid var(--line); margin-bottom:2px; }
+.issue.error { border-color:var(--danger); color:#e08b88; }
+.issue.warning { border-color:var(--accent); color:#d9bf8a; }
+.issue:hover { background:#262a31; }

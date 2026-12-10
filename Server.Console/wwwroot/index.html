@@ -25,6 +25,7 @@
       <button class="tab active" data-view="overview">概览</button>
       <button class="tab" data-view="accounts">账号</button>
       <button class="tab" data-view="database">数据库</button>
+      <button class="tab" data-view="files">文件</button>
     </nav>
     <span class="spacer"></span>
     <button id="clearIpBtn">清除封禁 IP</button>
@@ -123,10 +124,38 @@
       <div class="msg">选择左侧的记录进行编辑。修改先保存在编辑副本里，点上方“应用修改”后才会生效。</div>
     </section>
   </main>
+
+  <!-- 文件 -->
+  <main id="view-files" class="view split hidden">
+    <section class="listPane">
+      <div class="row">
+        <select id="fileRoot"></select>
+        <input id="fileSearch" placeholder="按文件名搜索">
+        <button id="fileSearchBtn">搜索</button>
+        <button id="fileNewBtn">新建</button>
+      </div>
+      <div class="msg" id="fileCount"></div>
+      <div class="scroll">
+        <table class="clickable"><tbody id="fileRows"></tbody></table>
+      </div>
+    </section>
+    <section class="editPane fileEditor">
+      <h2 id="fileTitle">选择左侧的文件</h2>
+      <textarea id="fileText" spellcheck="false" disabled></textarea>
+      <div class="actions">
+        <button id="fileSaveBtn" class="primary">保存 (Ctrl+S)</button>
+        <button id="fileCheckBtn">检查</button>
+        <button id="fileReloadBtn" class="hidden">重新加载</button>
+        <div class="msg" id="fileMsg"></div>
+      </div>
+      <div id="fileIssues"></div>
+    </section>
+  </main>
 </div>
 
 <script src="admin.js"></script>
 <script src="accounts.js"></script>
 <script src="database.js"></script>
+<script src="files.js"></script>
 </body>
 </html>

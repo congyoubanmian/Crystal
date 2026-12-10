@@ -28,7 +28,11 @@
     MonsterIndex: '怪物', Count: '数量', Spread: '范围', Delay: '刷新间隔(分)', RandomDelay: '随机间隔(分)',
     Direction: '方向', RoutePath: '巡逻路线', SaveRespawnTime: '保存刷新时间', RespawnTicks: '刷新刻度',
     Size: '大小', StartPoint: '出生点', Source: '起点', Destination: '终点', NeedMove: '需要移动', ConquestIndex: '攻城编号',
-    Mine: '矿类型', Respawns: '刷怪点', SafeZones: '安全区', Movements: '传送点', MineZones: '矿区',
+    Mine: '矿类型', GIndex: '商城编号', ItemIndex: '物品', GoldPrice: '金币价格', CreditPrice: '元宝价格',
+    Category: '分类', Class: '职业', Stock: '库存', iStock: '个人限购', Deal: '特价', TopItem: '热卖',
+    CanBuyGold: '可用金币买', CanBuyCredit: '可用元宝买', Group: '分组', RequiredQuest: '前置任务',
+    RequiredMinLevel: '最低等级', RequiredMaxLevel: '最高等级', GotoMessage: '前往提示', KillMessage: '击杀提示',
+    ItemMessage: '物品提示', FlagMessage: '标记提示', TimeLimitInSeconds: '时限(秒)', Respawns: '刷怪点', SafeZones: '安全区', Movements: '传送点', MineZones: '矿区',
     Title: '地图名', MiniMap: '小地图', BigMap: '大地图', Music: '音乐', MapDarkLight: '暗度', MineIndex: '矿区编号',
     GTIndex: '行会领地编号', RequiredGroupSize: '需要组队人数', FireWallCount: '火墙上限', NoReconnectMap: '断线回城地图',
     FireDamage: '火焰伤害', LightningDamage: '雷电伤害', WeatherParticles: '天气',
@@ -100,6 +104,16 @@
       return tr;
     }));
     pager($('dbPager'), data, load);
+
+    // Show names for index columns (e.g. ItemIndex in the shop list).
+    current.columns.forEach(async (c, col) => {
+      if (!REFS[c] || REFS[c] === current.key) return;
+      const m = await names(REFS[c]);
+      [...$('dbRows').children].forEach((tr, i) => {
+        const v = data.rows[i]?.values[c];
+        if (tr.children[col]) tr.children[col].textContent = `${v} ${m.get(v) ?? '（不存在）'}`;
+      });
+    });
   }
 
   function enumSelect(f, value) {
@@ -266,7 +280,7 @@
     selected = key;
     const record = await api(`/api/db/${current.key}/${key}`);
     const box = $('dbEditor');
-    const title = record.Name || record.Title || record.Spell || key;
+    const title = record.Name || record.Title || record.Spell || (record.ItemIndex !== undefined ? (await names('items')).get(record.ItemIndex) : null) || key;
     box.replaceChildren(el('h2', `${current.label}：${title}（编号 ${key}）`));
 
     const form = el('div', undefined, 'form');
@@ -309,8 +323,15 @@
   $('dbSearchBtn').onclick = () => load(1);
   $('dbSearch').onkeydown = e => { if (e.key === 'Enter') load(1); };
   $('dbCreateBtn').onclick = async () => {
-    if (!confirm(`新增一条${current.label}记录？`)) return;
-    const { key } = await api(`/api/db/${current.key}`, { method: 'POST' });
+    let query = '';
+    if (current.createNeedsItem) {
+      const v = prompt('要上架的物品编号（可以先在“物品”里搜索编号）');
+      if (!v) return;
+      query = '?item=' + encodeURIComponent(v.trim());
+    } else if (!confirm(`新增一条${current.label}记录？`)) return;
+    let key;
+    try { ({ key } = await api(`/api/db/${current.key}${query}`, { method: 'POST' })); }
+    catch (e) { alert('新增失败：' + e.message); return; }
     refreshDirty();
     $('dbSearch').value = String(key);
     await load(1);

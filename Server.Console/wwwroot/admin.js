@@ -19,8 +19,12 @@ window.Admin = (() => {
     if (res.status === 401) { logout('令牌无效'); throw new Error('unauthorized'); }
     if (!res.ok) {
       let detail = res.status === 404 ? '记录不存在' : res.statusText;
-      try { const body = await res.json(); detail = body.error || body.detail || detail; } catch {}
-      throw new Error(detail);
+      let body = null;
+      try { body = await res.json(); detail = body.error || body.detail || detail; } catch {}
+      const err = new Error(detail);
+      err.status = res.status;
+      err.body = body;
+      throw err;
     }
     const text = await res.text();
     return text ? JSON.parse(text) : null;

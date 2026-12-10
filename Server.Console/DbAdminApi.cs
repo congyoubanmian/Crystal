@@ -46,6 +46,24 @@ namespace Server.ConsoleHost
             new("maps", "地图", typeof(MapInfo), () => Envir.Edit.MapInfoList,
                 () => { Envir.Edit.CreateMapInfo(); return Envir.Edit.MapInfoList[^1]; },
                 new[] { "Index", "FileName", "Title", "MiniMap", "Light" }),
+            new("quests", "任务", typeof(QuestInfo), () => Envir.Edit.QuestInfoList,
+                () => { Envir.Edit.CreateQuestInfo(); return Envir.Edit.QuestInfoList[^1]; },
+                new[] { "Index", "Name", "Group", "Type", "FileName", "RequiredMinLevel" }),
+            new("gameshop", "商城", typeof(GameShopItem), () => Envir.Edit.GameShopList,
+                null, // created with POST /api/db/gameshop?item=<item index>
+                new[] { "GIndex", "ItemIndex", "Category", "GoldPrice", "CreditPrice", "Count", "Stock" }),
+        };
+
+        /// <summary>
+        /// Public fields that are not written by the class's Save() (runtime state or values loaded from
+        /// text files). Editing them would be silently lost, so they are hidden.
+        /// </summary>
+        private static readonly Dictionary<Type, HashSet<string>> NotPersisted = new()
+        {
+            [typeof(MonsterInfo)] = new() { nameof(MonsterInfo.HasSpawnScript), nameof(MonsterInfo.HasDieScript) },
+            [typeof(NPCInfo)] = new() { nameof(NPCInfo.Colour), nameof(NPCInfo.Sabuk) },
+            [typeof(MapInfo)] = new() { nameof(MapInfo.NeedHole) },
+            [typeof(QuestInfo)] = new() { nameof(QuestInfo.NpcIndex), nameof(QuestInfo.GoldReward), nameof(QuestInfo.ExpReward), nameof(QuestInfo.CreditReward) },
         };
 
         /// <summary>Nested lists that can be edited as a whole (the client sends the full list back).</summary>
@@ -83,7 +101,8 @@ namespace Server.ConsoleHost
                         dirty = _dirty,
                         types = Tables.Select(t => new
                         {
-                            key = t.Key, label = t.Label, count = t.List().Count, canCreate = t.Create != null,
+                            key = t.Key, label = t.Label, count = t.List().Count, canCreate = t.Create != null || t.Key == "gameshop",
+                            createNeedsItem = t.Key == "gameshop",
                             columns = t.Columns,
                         }),
                     });
@@ -132,6 +151,7 @@ namespace Server.ConsoleHost
                         string term = q.Trim();
                         rows = rows.Where(r =>
                             (nameField?.GetValue(r.record) as string)?.Contains(term, StringComparison.OrdinalIgnoreCase) == true ||
+                            (r.record is GameShopItem shop && shop.Info?.Name?.Contains(term, StringComparison.OrdinalIgnoreCase) == true) ||
                             Key(r.record, r.position).ToString() == term ||
                             (table.Type == typeof(MapInfo) && ((MapInfo)r.record).FileName.Contains(term, StringComparison.OrdinalIgnoreCase)));
                     }
@@ -230,10 +250,23 @@ namespace Server.ConsoleHost
                 }
             });
 
-            app.MapPost("/api/db/{type}", (string type) =>
+            app.MapPost("/api/db/{type}", (string type, int? item) =>
             {
                 var table = Find(type);
                 if (table == null) return Results.NotFound();
+
+                if (table.Key == "gameshop")
+                {
+                    lock (DbLock)
+                    {
+                        var info = Envir.Edit.ItemInfoList.FirstOrDefault(i => i.Index == item);
+                        if (info == null) return Results.BadRequest(new { error = $"物品编号 {item} 不存在" });
+                        Envir.Edit.AddToGameShop(info);
+                        _dirty = true;
+                        return Results.Ok(new { key = Envir.Edit.GameShopList[^1].GIndex });
+                    }
+                }
+
                 if (table.Create == null) return Results.BadRequest(new { error = "该类型不支持新增" });
 
                 lock (DbLock)
@@ -286,6 +319,7 @@ namespace Server.ConsoleHost
         private static int Key(object record, int position) => record switch
         {
             MagicInfo magic => (int)magic.Spell,
+            GameShopItem shop => shop.GIndex,
             _ => (int)record.GetType().GetField("Index").GetValue(record),
         };
 
@@ -300,6 +334,7 @@ namespace Server.ConsoleHost
         private static IEnumerable<FieldInfo> Fields(Type type) =>
             type.GetFields(BindingFlags.Public | BindingFlags.Instance)
                 .Where(f => !f.IsInitOnly && (IsSupported(f.FieldType) || FindNested(f) != null))
+                .Where(f => !NotPersisted.TryGetValue(type, out var hidden) || !hidden.Contains(f.Name))
                 .OrderBy(f => f.MetadataToken);
 
         /// <summary>
@@ -388,7 +423,8 @@ namespace Server.ConsoleHost
             t == typeof(ulong) || t == typeof(float) || t == typeof(double);
 
         private static bool IsReadOnly(FieldInfo f) =>
-            f.Name == "Index" || (f.DeclaringType == typeof(RespawnInfo) && f.Name == nameof(RespawnInfo.RespawnIndex));
+            f.Name == "Index" || (f.DeclaringType == typeof(RespawnInfo) && f.Name == nameof(RespawnInfo.RespawnIndex)) ||
+            (f.DeclaringType == typeof(GameShopItem) && f.Name is nameof(GameShopItem.GIndex) or nameof(GameShopItem.ItemIndex));
 
         private static object DescribeField(FieldInfo f)
         {
